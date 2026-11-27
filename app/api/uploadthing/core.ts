@@ -1,4 +1,4 @@
-import { currentUser } from "@clerk/nextjs";
+import { currentUser } from "@clerk/nextjs/server";
 import { createUploadthing, type FileRouter } from "uploadthing/next";
 
 const f = createUploadthing();
@@ -7,7 +7,7 @@ const getUser = async () => await currentUser();
 
 export const ourFileRouter = {
   media: f({ image: { maxFileSize: "4MB", maxFileCount: 1 } })
-    .middleware(async (req) => {
+    .middleware(async () => {
       const user = await getUser();
 
       if (!user) throw new Error("Unauthorized");

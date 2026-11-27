@@ -1,21 +1,18 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import type { ReactNode } from "react";
 
-import "../globals.css";
-
-export const metadata: Metadata = {
-  title: "Threads",
-  description: "A Next.js 13 Meta Threads Application",
-};
+import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"] });
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export const metadata: Metadata = {
+  title: "Threads",
+  description: "Threads Clone App",
+};
+
+const RootLayout = ({ children }: { children: ReactNode }) => {
   return (
     <ClerkProvider>
       <html lang="en">
@@ -23,4 +20,6 @@ export default function RootLayout({
       </html>
     </ClerkProvider>
   );
-}
+};
+
+export default RootLayout;

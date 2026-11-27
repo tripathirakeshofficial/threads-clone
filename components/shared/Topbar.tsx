@@ -1,9 +1,8 @@
-import Link from "next/link";
+import { Show, SignOutButton } from "@clerk/nextjs";
 import Image from "next/image";
-import { SignedIn, SignOutButton, OrganizationSwitcher } from "@clerk/nextjs";
-import { dark } from "@clerk/themes";
+import Link from "next/link";
 
-function Topbar() {
+const Topbar = () => {
   return (
     <nav className="topbar">
       <Link href="/" className="flex items-center gap-4">
@@ -13,7 +12,7 @@ function Topbar() {
 
       <div className="flex items-center gap-1">
         <div className="block md:hidden">
-          <SignedIn>
+          <Show when="signed-in">
             <SignOutButton>
               <div className="flex cursor-pointer">
                 <Image
@@ -24,19 +23,11 @@ function Topbar() {
                 />
               </div>
             </SignOutButton>
-          </SignedIn>
+          </Show>
         </div>
-        <OrganizationSwitcher
-          appearance={{
-            baseTheme: dark,
-            elements: {
-              organizationSwitcherTrigger: "py-2 px-4",
-            },
-          }}
-        />
       </div>
     </nav>
   );
-}
+};
 
 export default Topbar;
