@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomBytes } from "node:crypto";
 import { Types } from "mongoose";
 
 import connectToDatabase from "@/database";
@@ -8,6 +9,7 @@ import Thread from "@/database/models/thread.model";
 
 export interface ThreadRecord {
   _id: Types.ObjectId;
+  publicId: string;
   text: string;
   createdAt: Date;
   updatedAt: Date;
@@ -29,6 +31,7 @@ export async function createThread(data: {
   await connectToDatabase();
 
   return Thread.create({
+    publicId: randomBytes(12).toString("base64url"),
     text: data.text,
     author: data.authorId,
     parentId: data.parentId ?? null,
@@ -45,7 +48,7 @@ export async function getFeedThreads(): Promise<ThreadRecord[]> {
     .lean<ThreadRecord[]>();
 }
 
-// Retrieve a thread with its author's public profile details.
+// Retrieve a thread using its internal MongoDB ID.
 export async function getThreadById(
   threadId: string,
 ): Promise<ThreadRecord | null> {
@@ -53,6 +56,25 @@ export async function getThreadById(
 
   return Thread.findById(threadId)
     .populate("author", "name username image")
+    .lean<ThreadRecord | null>();
+}
+
+// Retrieve a top-level thread using its public ID and author's username.
+export async function getThreadByPublicId(
+  publicId: string,
+  username: string,
+): Promise<ThreadRecord | null> {
+  await connectToDatabase();
+
+  return Thread.findOne({
+    publicId,
+    parentId: null,
+  })
+    .populate({
+      path: "author",
+      match: { username },
+      select: "name username image",
+    })
     .lean<ThreadRecord | null>();
 }
 

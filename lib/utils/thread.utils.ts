@@ -16,13 +16,17 @@ interface ThreadAuthor {
 
 interface ThreadInput {
   _id: unknown;
+  publicId: string;
   text: string;
   createdAt: Date;
+  parentId: Types.ObjectId | null;
   author: ThreadAuthor | null;
 }
 
 export interface ThreadCardData {
   id: string;
+  publicId: string;
+  isReply: boolean;
   text: string;
   createdAt: Date;
   authorId: string;
@@ -68,6 +72,8 @@ export async function buildThreadCardData(
 
     return {
       id,
+      publicId: thread.publicId,
+      isReply: thread.parentId !== null,
       text: thread.text,
       createdAt: thread.createdAt,
       authorId: String(thread.author._id),

@@ -11,6 +11,8 @@ import { formatRelativeTime } from "@/lib/utils";
 
 interface ThreadCardProps {
   id: string;
+  publicId: string;
+  isReply: boolean;
   text: string;
   createdAt: Date | string;
   authorId: string;
@@ -26,6 +28,8 @@ interface ThreadCardProps {
 
 const ThreadCard = ({
   id,
+  publicId,
+  isReply,
   text,
   createdAt,
   authorId,
@@ -45,6 +49,7 @@ const ThreadCard = ({
 
   const avatar = author.image || "/assets/profile.svg";
   const isOwner = authorId === currentUserId;
+  const threadUrl = `/@${author.username}/thread/${publicId}`;
 
   const handleDelete = () => {
     const confirmed = window.confirm(
@@ -60,12 +65,12 @@ const ThreadCard = ({
 
       if (!result.success) {
         setErrorMessage(
-          result.message ?? "Unable to update the like. Please try again.",
+          result.message ?? "Unable to delete the thread. Please try again.",
         );
         return;
       }
 
-      if (pathname === `/thread/${id}`) {
+      if (pathname === threadUrl || pathname === `/thread/${id}`) {
         router.push("/");
       } else {
         router.refresh();
@@ -149,12 +154,13 @@ const ThreadCard = ({
           )}
         </div>
 
-        <Link
-          href={`/thread/${id}`}
-          className="thread-card_text hover:underline"
-        >
-          {text}
-        </Link>
+        {isReply ? (
+          <p className="thread-card_text">{text}</p>
+        ) : (
+          <Link href={threadUrl} className="thread-card_text hover:underline">
+            {text}
+          </Link>
+        )}
 
         <div className="mt-3 flex items-center gap-2">
           <button

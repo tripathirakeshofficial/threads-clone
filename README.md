@@ -2,13 +2,17 @@
 
 A full-stack social media application inspired by Threads, built with Next.js, React, TypeScript, Clerk, and MongoDB.
 
-The project focuses on building a clean social experience with authentication, user profiles, text-based posts, replies, and thread interactions.
+The project focuses on building a maintainable social platform with authentication, user profiles, text-based threads, replies, and social interactions.
 
 **Repository:** [threads-clone](https://github.com/tripathirakeshofficial/threads-clone)
 
 ## Current Status
 
-The core authentication and thread interaction flows are implemented. Development is ongoing, with additional social features and improvements planned.
+Authentication, user onboarding, thread creation, feed rendering, thread details, replies, deletion, and like interactions are implemented.
+
+Thread navigation now uses public URLs based on usernames and cryptographically generated public IDs. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
+
+Development is ongoing, with additional social features, edge-case handling, and performance improvements planned.
 
 ## Features
 
@@ -19,25 +23,51 @@ The core authentication and thread interaction flows are implemented. Developmen
 - User profiles with name, username, bio, and profile image.
 - Create text-based threads (maximum 500 characters).
 - View the chronological home feed.
-- Open individual thread detail pages.
+- Open individual threads using public URLs.
 - Reply to existing threads.
 - Display replies in chronological order.
 - Delete your own threads and replies.
 - Automatically delete direct replies when their parent thread is deleted.
+- Like and unlike threads.
+- Display thread like counts and the current user's like state.
+- Public thread IDs generated using cryptographically secure random bytes.
+- Username-based public thread URLs.
+- Shared server-side thread-detail implementation.
 - Responsive application layout with navigation and sidebars.
 
-### Planned
+## Thread URL Architecture
 
-- Like and unlike threads.
-- Follow and unfollow users.
-- User search.
-- Basic notifications.
-- Communities.
-- Image and media attachments.
-- Mentions and hashtags.
-- Feed pagination and performance improvements.
-- Real-time updates.
-- Moderation and additional edge-case handling.
+Individual top-level threads use public URLs:
+
+```text
+/@username/thread/:publicId
+```
+
+Example:
+
+```text
+/@funnysanta/thread/IrIWDz9IH4dyQk8H
+```
+
+The public URL is rewritten internally to:
+
+```text
+/profile/:username/thread/:publicId
+```
+
+Both routes use the same shared thread-detail component.
+
+### Thread Identity
+
+The application separates internal database identity from public URL identity:
+
+- MongoDB `_id` is used internally for database relations and operations.
+- `publicId` is used for public thread URLs.
+- Usernames identify thread authors in public URLs.
+- Replies retain their parent's MongoDB ObjectId through `parentId`.
+- Replies are displayed under their parent thread and do not have standalone thread-detail URLs.
+
+Public IDs are generated using Node.js cryptographic random bytes and stored with a unique database index.
 
 ## Tech Stack
 
@@ -57,13 +87,20 @@ The core authentication and thread interaction flows are implemented. Developmen
 
 ```text
 threads-clone/
-├── app/              # Application routes and layouts
-├── components/       # Reusable UI components
-├── constants/        # Shared application constants
-├── database/         # Database connection, models and actions
-├── lib/              # Shared utilities, validations and server actions
-├── public/           # Static assets
-├── LICENSE           # MIT License
+├── app/                  # Application routes and layouts
+├── components/           # Reusable UI components
+│   └── threads/          # Thread cards and shared thread details
+├── constants/            # Shared application constants
+├── database/
+│   ├── actions/          # Database operations
+│   ├── migrations/       # Database migration scripts
+│   └── models/           # Mongoose models
+├── lib/
+│   ├── actions/          # Server actions
+│   ├── utils/            # Shared utilities
+│   └── validations/      # Input validation
+├── public/               # Static assets
+├── LICENSE
 ├── README.md
 └── package.json
 ```
@@ -139,14 +176,38 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## Database Design
 
-The current MVP uses two primary MongoDB models:
+The current MVP uses three primary MongoDB models:
 
 - **User:** Stores the application's user profile and Clerk identity reference.
-- **Thread:** Stores standalone posts and replies.
+- **Thread:** Stores standalone threads and replies.
+- **Like:** Stores user-to-thread like relationships.
 
-Replies use a `parentId` reference to their parent thread. A `null` parent ID represents a standalone thread.
+### Thread Relationships
 
-The current implementation supports one level of replies.
+Each thread contains:
+
+- `_id`: Internal MongoDB identifier.
+- `publicId`: Public identifier used in thread URLs.
+- `author`: Reference to the author.
+- `parentId`: Reference to the parent thread, or `null` for a standalone thread.
+- `text`: Thread content.
+- `createdAt` and `updatedAt`: Timestamps.
+
+Replies use `parentId` to reference their parent thread. The current implementation supports one level of replies.
+
+### Public ID Migration
+
+The project includes a migration script:
+
+```text
+database/migrations/backfill-thread-public-ids.ts
+```
+
+This migration backfills public IDs for existing thread records and creates/verifies the unique public ID index.
+
+**Migration status:** Successfully executed against the development database.
+
+The migration is retained in the repository for traceability and future maintenance. It should not run automatically during application startup or development server execution.
 
 ## Development Roadmap
 
@@ -154,10 +215,13 @@ The project is being developed incrementally:
 
 1. Authentication and user onboarding.
 2. Thread creation, feed, replies, and deletion.
-3. Social interactions and user discovery.
-4. Communities.
-5. Media, mentions, and hashtags.
-6. Performance, real-time features, and moderation.
+3. Public thread URL architecture and social interactions.
+4. User discovery and search.
+5. Communities.
+6. Media, mentions, and hashtags.
+7. Feed pagination and performance improvements.
+8. Real-time updates and notifications.
+9. Moderation and additional edge-case handling.
 
 ## License
 
