@@ -1,0 +1,58 @@
+import mongoose, { Schema, type Document } from "mongoose";
+
+export interface IUser extends Document {
+  clerkId: string;
+  username: string;
+  name: string;
+  bio: string;
+  image: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const UserSchema = new Schema<IUser>(
+  {
+    clerkId: {
+      type: String,
+      required: true,
+      unique: true,
+      immutable: true,
+      trim: true,
+    },
+    username: {
+      type: String,
+      required: true,
+      unique: true,
+      lowercase: true,
+      trim: true,
+      minlength: 3,
+      maxlength: 30,
+    },
+    name: {
+      type: String,
+      required: true,
+      trim: true,
+      minlength: 3,
+      maxlength: 30,
+    },
+    bio: {
+      type: String,
+      default: "",
+      trim: true,
+      maxlength: 1000,
+    },
+    image: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+  },
+  {
+    timestamps: true,
+  },
+);
+
+// Reuse the existing model during Next.js development hot reloads.
+const User = mongoose.models.User || mongoose.model<IUser>("User", UserSchema);
+
+export default User;
