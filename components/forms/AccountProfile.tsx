@@ -2,7 +2,9 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import Image from "next/image";
-import { ChangeEvent, useState } from "react";
+import { useRouter } from "next/navigation";
+import type { ChangeEvent } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
 
@@ -16,6 +18,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { onboardUser } from "@/lib/actions/user.actions";
 import { useUploadThing } from "@/lib/uploadthing";
 import { isBase64Image } from "@/lib/utils";
 import { UserValidation } from "@/lib/validations/user";
@@ -31,17 +34,25 @@ interface Props {
   btnTitle: string;
 }
 
+// Zod input and output differ because bio has a default value.
+type UserFormInput = z.input<typeof UserValidation>;
+type UserFormOutput = z.output<typeof UserValidation>;
+
 const AccountProfile = ({ user, btnTitle }: Props) => {
+  const router = useRouter();
+
   const [files, setFiles] = useState<File[]>([]);
+  const [errorMessage, setErrorMessage] = useState("");
+
   const { startUpload } = useUploadThing("media");
 
-  const form = useForm({
+  const form = useForm<UserFormInput, unknown, UserFormOutput>({
     resolver: zodResolver(UserValidation),
     defaultValues: {
-      profile_photo: user?.image || "",
-      name: user?.name || "",
-      username: user?.username || "",
-      bio: user?.bio || "",
+      profile_photo: user.image || "",
+      name: user.name || "",
+      username: user.username || "",
+      bio: user.bio || "",
     },
   });
 
@@ -49,35 +60,92 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
     e: ChangeEvent<HTMLInputElement>,
     fieldChange: (value: string) => void,
   ) => {
-    e.preventDefault();
+    const file = e.target.files?.[0];
+
+    if (!file) return;
+
+    setErrorMessage("");
+
+    // Validate the selected image before reading it.
+    if (!file.type.startsWith("image/")) {
+      setErrorMessage("Please select a valid image file.");
+      setFiles([]);
+      e.target.value = "";
+      return;
+    }
+
+    // Keep the client-side limit consistent with UploadThing.
+    if (file.size > 4 * 1024 * 1024) {
+      setErrorMessage("Image size must not exceed 4 MB.");
+      setFiles([]);
+      e.target.value = "";
+      return;
+    }
 
     const fileReader = new FileReader();
 
-    if (e.target.files && e.target.files.length > 0) {
-      const file = e.target.files[0];
-      setFiles(Array.from(e.target.files));
+    fileReader.onload = () => {
+      const imageDataUrl = fileReader.result?.toString() || "";
 
-      if (!file.type.includes("image")) return;
+      if (!imageDataUrl) {
+        setErrorMessage("Unable to read the selected image.");
+        setFiles([]);
+        return;
+      }
 
-      fileReader.onload = async (event) => {
-        const imageDataUrl = event.target?.result?.toString() || "";
-        fieldChange(imageDataUrl);
-      };
+      setFiles([file]);
+      fieldChange(imageDataUrl);
+    };
 
-      fileReader.readAsDataURL(file);
-    }
+    fileReader.onerror = () => {
+      setErrorMessage("Unable to read the selected image.");
+      setFiles([]);
+    };
+
+    fileReader.readAsDataURL(file);
   };
 
-  const onSubmit = async (values: z.infer<typeof UserValidation>) => {
-    const blob = values.profile_photo;
+  const onSubmit = async (values: UserFormOutput) => {
+    setErrorMessage("");
 
-    const hasImageChanged = isBase64Image(blob);
-    if (hasImageChanged) {
-      const imgRes = await startUpload(files);
+    try {
+      let profilePhoto = values.profile_photo;
 
-      if (imgRes?.[0]?.ufsUrl) {
-        values.profile_photo = imgRes[0].ufsUrl;
+      // Upload a new image only when the profile photo has changed.
+      if (isBase64Image(profilePhoto)) {
+        if (files.length === 0) {
+          setErrorMessage("Please select your profile image again.");
+          return;
+        }
+
+        const uploadResponse = await startUpload(files);
+        const uploadedImageUrl = uploadResponse?.[0]?.ufsUrl;
+
+        if (!uploadedImageUrl) {
+          setErrorMessage("Image upload failed. Please try again.");
+          return;
+        }
+
+        profilePhoto = uploadedImageUrl;
       }
+
+      // Save the validated profile using the authenticated server action.
+      const result = await onboardUser({
+        ...values,
+        profile_photo: profilePhoto,
+      });
+
+      if (!result.success) {
+        setErrorMessage(result.message);
+        return;
+      }
+
+      router.replace("/");
+      router.refresh();
+    } catch {
+      setErrorMessage(
+        "Something went wrong while saving your profile. Please try again.",
+      );
     }
   };
 
@@ -112,6 +180,7 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
                   />
                 )}
               </FormLabel>
+
               <FormControl className="flex-1 text-base-semibold text-gray-200">
                 <Input
                   type="file"
@@ -133,6 +202,7 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
               <FormLabel className="text-base-semibold text-light-2">
                 Name
               </FormLabel>
+
               <FormControl>
                 <Input
                   type="text"
@@ -152,6 +222,7 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
               <FormLabel className="text-base-semibold text-light-2">
                 Username
               </FormLabel>
+
               <FormControl>
                 <Input
                   type="text"
@@ -171,18 +242,31 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
               <FormLabel className="text-base-semibold text-light-2">
                 Bio
               </FormLabel>
+
               <FormControl>
                 <Textarea
                   rows={10}
                   className="account-form_input no-focus"
                   {...field}
+                  value={field.value ?? ""}
                 />
               </FormControl>
             </FormItem>
           )}
         />
-        <Button type="submit" className="bg-primary-500">
-          {btnTitle}
+
+        {errorMessage && (
+          <p role="alert" className="text-small-regular text-red-500">
+            {errorMessage}
+          </p>
+        )}
+
+        <Button
+          type="submit"
+          disabled={form.formState.isSubmitting}
+          className="bg-primary-500"
+        >
+          {form.formState.isSubmitting ? "Saving..." : btnTitle}
         </Button>
       </form>
     </Form>

@@ -9,6 +9,30 @@ import {
 } from "@/database/actions/user.actions";
 import { UserValidation } from "@/lib/validations/user";
 
+// Only accept profile images from trusted providers.
+const isAllowedProfileImage = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+
+    const isClerkImage = ["img.clerk.com", "images.clerk.dev"].includes(
+      url.hostname,
+    );
+
+    const isUploadThingImage =
+      url.hostname.endsWith(".ufs.sh") && url.pathname.startsWith("/f/");
+
+    return (
+      url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      (isClerkImage || isUploadThingImage)
+    );
+  } catch {
+    return false;
+  }
+};
+
 export async function onboardUser(values: unknown) {
   // Authenticate the user using the server-side Clerk session.
   const { userId } = await auth();
@@ -27,6 +51,14 @@ export async function onboardUser(values: unknown) {
     return {
       success: false,
       message: "Invalid profile information. Please check your details.",
+    };
+  }
+
+  // Reject profile image URLs from untrusted providers.
+  if (!isAllowedProfileImage(validationResult.data.profile_photo)) {
+    return {
+      success: false,
+      message: "Please use a profile image from an approved provider.",
     };
   }
 

@@ -2,20 +2,29 @@ import { currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 
 import AccountProfile from "@/components/forms/AccountProfile";
+import { getUserByClerkId } from "@/database/actions/user.actions";
 
 const Page = async () => {
-  const user = await currentUser();
+  // Ensure the visitor has an authenticated Clerk session.
+  const clerkUser = await currentUser();
 
-  if (!user) {
+  if (!clerkUser) {
     redirect("/sign-in");
   }
 
+  // Prevent users with an existing MongoDB profile from onboarding again.
+  const existingUser = await getUserByClerkId(clerkUser.id);
+
+  if (existingUser) {
+    redirect("/");
+  }
+
   const userData = {
-    id: user.id,
-    username: user.username ?? "",
-    name: user.firstName ?? "",
+    id: clerkUser.id,
+    username: clerkUser.username ?? "",
+    name: clerkUser.firstName ?? "",
     bio: "",
-    image: user.imageUrl,
+    image: clerkUser.imageUrl,
   };
 
   return (
