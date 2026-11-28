@@ -45,6 +45,7 @@
     "effect": "3.22.5"
   },
   "allowScripts": {
-    "msgpackr-extract": false
+    "msgpackr-extract": false,
+    "core-js": false
   }
 }
