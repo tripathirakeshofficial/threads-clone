@@ -1,6 +1,7 @@
 import mongoose, { Schema, Types, type Document } from "mongoose";
 
 export interface IThread extends Document {
+  publicId: string;
   text: string;
   author: Types.ObjectId;
   parentId: Types.ObjectId | null;
@@ -10,6 +11,12 @@ export interface IThread extends Document {
 
 const ThreadSchema = new Schema<IThread>(
   {
+    publicId: {
+      type: String,
+      required: true,
+      immutable: true,
+      trim: true,
+    },
     text: {
       type: String,
       required: true,
@@ -31,6 +38,9 @@ const ThreadSchema = new Schema<IThread>(
     timestamps: true,
   },
 );
+
+// Enforce unique public identifiers for threads and replies.
+ThreadSchema.index({ publicId: 1 }, { unique: true });
 
 // Optimize user profile feeds and chronological reply lookups.
 ThreadSchema.index({ author: 1, createdAt: -1 });

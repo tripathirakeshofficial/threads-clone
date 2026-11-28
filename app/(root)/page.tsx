@@ -5,6 +5,7 @@ import ThreadComposer from "@/components/forms/ThreadComposer";
 import ThreadCard from "@/components/threads/ThreadCard";
 import { getFeedThreads } from "@/database/actions/thread.actions";
 import { getUserByClerkId } from "@/database/actions/user.actions";
+import { buildThreadCardData } from "@/lib/utils/thread.utils";
 
 export default async function Home() {
   const clerkUser = await currentUser();
@@ -21,26 +22,7 @@ export default async function Home() {
 
   const threads = await getFeedThreads();
 
-  const feedThreads = threads.flatMap((thread) => {
-    if (!thread.author) {
-      return [];
-    }
-
-    return [
-      {
-        id: String(thread._id),
-        text: thread.text,
-        createdAt: thread.createdAt,
-        authorId: String(thread.author._id),
-        currentUserId: String(user._id),
-        author: {
-          name: thread.author.name,
-          username: thread.author.username,
-          image: thread.author.image,
-        },
-      },
-    ];
-  });
+  const feedThreads = await buildThreadCardData(threads, user._id);
 
   return (
     <section>

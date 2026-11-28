@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
+import { likeThread, unlikeThread } from "@/lib/actions/like.actions";
 import { deleteThread } from "@/lib/actions/thread.actions";
 import { formatRelativeTime } from "@/lib/utils";
 
@@ -14,6 +15,8 @@ interface ThreadCardProps {
   createdAt: Date | string;
   authorId: string;
   currentUserId: string;
+  likeCount: number;
+  isLiked: boolean;
   author: {
     name: string;
     username: string;
@@ -27,13 +30,18 @@ const ThreadCard = ({
   createdAt,
   authorId,
   currentUserId,
+  likeCount: initialLikeCount,
+  isLiked: initialIsLiked,
   author,
 }: ThreadCardProps) => {
   const router = useRouter();
   const pathname = usePathname();
 
   const [errorMessage, setErrorMessage] = useState("");
+  const [likeCount, setLikeCount] = useState(initialLikeCount);
+  const [isLiked, setIsLiked] = useState(initialIsLiked);
   const [isPending, startTransition] = useTransition();
+  const [isLikePending, startLikeTransition] = useTransition();
 
   const avatar = author.image || "/assets/profile.svg";
   const isOwner = authorId === currentUserId;
@@ -51,7 +59,9 @@ const ThreadCard = ({
       const result = await deleteThread(id);
 
       if (!result.success) {
-        setErrorMessage(result.message);
+        setErrorMessage(
+          result.message ?? "Unable to update the like. Please try again.",
+        );
         return;
       }
 
@@ -60,6 +70,33 @@ const ThreadCard = ({
       } else {
         router.refresh();
       }
+    });
+  };
+
+  const handleLike = () => {
+    if (isLikePending) return;
+
+    setErrorMessage("");
+
+    const nextIsLiked = !isLiked;
+
+    setIsLiked(nextIsLiked);
+    setLikeCount((count) => Math.max(0, count + (nextIsLiked ? 1 : -1)));
+
+    startLikeTransition(async () => {
+      const action = nextIsLiked ? likeThread : unlikeThread;
+      const result = await action(id);
+
+      if (!result.success) {
+        setIsLiked(!nextIsLiked);
+        setLikeCount((count) => Math.max(0, count + (nextIsLiked ? -1 : 1)));
+        setErrorMessage(
+          result.message ?? "Unable to update the like. Please try again.",
+        );
+        return;
+      }
+
+      router.refresh();
     });
   };
 
@@ -118,6 +155,26 @@ const ThreadCard = ({
         >
           {text}
         </Link>
+
+        <div className="mt-3 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleLike}
+            disabled={isLikePending}
+            aria-label={isLiked ? "Unlike thread" : "Like thread"}
+            aria-pressed={isLiked}
+            className={`flex items-center gap-1 text-small-regular transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+              isLiked
+                ? "text-red-500 hover:text-red-400"
+                : "text-gray-500 hover:text-red-400"
+            }`}
+          >
+            <span aria-hidden="true" className="text-lg leading-none">
+              {isLiked ? "♥" : "♡"}
+            </span>
+            <span>{likeCount}</span>
+          </button>
+        </div>
 
         {errorMessage && (
           <p role="alert" className="text-small-regular text-red-500">

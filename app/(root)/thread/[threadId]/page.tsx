@@ -8,6 +8,7 @@ import {
   getThreadReplies,
 } from "@/database/actions/thread.actions";
 import { getUserByClerkId } from "@/database/actions/user.actions";
+import { buildThreadCardData } from "@/lib/utils/thread.utils";
 
 interface ThreadPageProps {
   params: Promise<{ threadId: string }>;
@@ -41,39 +42,11 @@ export default async function ThreadPage({ params }: ThreadPageProps) {
 
   const replies = await getThreadReplies(threadId);
 
-  const originalThread = {
-    id: String(thread._id),
-    text: thread.text,
-    createdAt: thread.createdAt,
-    authorId: String(thread.author._id),
-    currentUserId: String(user._id),
-    author: {
-      name: thread.author.name,
-      username: thread.author.username,
-      image: thread.author.image,
-    },
-  };
-
-  const replyThreads = replies.flatMap((reply) => {
-    if (!reply.author) {
-      return [];
-    }
-
-    return [
-      {
-        id: String(reply._id),
-        text: reply.text,
-        createdAt: reply.createdAt,
-        authorId: String(reply.author._id),
-        currentUserId: String(user._id),
-        author: {
-          name: reply.author.name,
-          username: reply.author.username,
-          image: reply.author.image,
-        },
-      },
-    ];
-  });
+  // Transform the original thread and replies using one shared helper.
+  const [originalThread, ...replyThreads] = await buildThreadCardData(
+    [thread, ...replies],
+    user._id,
+  );
 
   return (
     <section>
