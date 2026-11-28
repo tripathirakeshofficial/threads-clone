@@ -1,0 +1,43 @@
+import mongoose, { Schema, Types, type Document } from "mongoose";
+
+export interface IThread extends Document {
+  text: string;
+  author: Types.ObjectId;
+  parentId: Types.ObjectId | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const ThreadSchema = new Schema<IThread>(
+  {
+    text: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 500,
+    },
+    author: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+    },
+    parentId: {
+      type: Schema.Types.ObjectId,
+      ref: "Thread",
+      default: null,
+    },
+  },
+  {
+    timestamps: true,
+  },
+);
+
+// Optimize user profile feeds and chronological reply lookups.
+ThreadSchema.index({ author: 1, createdAt: -1 });
+ThreadSchema.index({ parentId: 1, createdAt: 1 });
+
+// Reuse the existing model during Next.js development hot reloads.
+const Thread =
+  mongoose.models.Thread || mongoose.model<IThread>("Thread", ThreadSchema);
+
+export default Thread;

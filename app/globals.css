@@ -33,10 +33,30 @@
   }
 
   /* thread card  */
+  /* Thread Card */
+  .thread-card {
+    @apply -mx-3 flex w-full gap-3 rounded-xl border-b border-dark-4 px-3 py-5 transition-colors duration-200 hover:bg-dark-2/60;
+  }
+
+  .thread-card_avatar {
+    @apply h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-dark-4;
+  }
+
+  .thread-card_content {
+    @apply flex min-w-0 flex-1 flex-col gap-2;
+  }
+
+  .thread-card_header {
+    @apply flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1;
+  }
+
+  .thread-card_text {
+    @apply whitespace-pre-wrap break-words text-base-regular leading-relaxed text-light-1;
+  }
+
   .thread-card_bar {
     @apply relative mt-2 w-0.5 grow rounded-full bg-neutral-800;
   }
-
   /* User card */
   .user-card {
     @apply flex flex-col justify-between gap-4 max-xs:rounded-xl max-xs:bg-dark-3 max-xs:p-4 xs:flex-row xs:items-center;
@@ -147,4 +167,15 @@
 
 .comment-form_btn {
   @apply rounded-3xl bg-primary-500 px-8 py-2 !text-small-regular text-light-1 max-xs:w-full !important;
+}
+
+/* Keep Chrome autofill fields consistent with the dark theme. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #252529 inset !important;
+  -webkit-text-fill-color: #f9fafb !important;
+  caret-color: #f9fafb;
+  transition: background-color 9999s ease-out;
 }
