@@ -1,3 +1,4 @@
+
 # Threads Clone
 
 A full-stack social media application inspired by Threads, built with Next.js, React, TypeScript, Clerk, and MongoDB.
@@ -8,7 +9,7 @@ The project focuses on building a maintainable social platform with authenticati
 
 ## Current Status
 
-Authentication, user onboarding, thread creation, feed rendering, thread details, replies, deletion, and like interactions are implemented.
+Authentication, user onboarding, thread creation, feed rendering, thread details, replies, thread and reply deletion, and like interactions are implemented.
 
 Thread navigation now uses public URLs based on usernames and cryptographically generated public IDs. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
 
@@ -26,8 +27,10 @@ Development is ongoing, with additional social features, edge-case handling, and
 - Open individual threads using public URLs.
 - Reply to existing threads.
 - Display replies in chronological order.
-- Delete your own threads and replies.
-- Automatically delete direct replies when their parent thread is deleted.
+- Delete your own threads and replies with ownership verification and confirmation dialogs.
+- Automatically delete all replies and associated likes when their parent thread is deleted.
+- Delete individual replies while preserving their parent thread and sibling replies.
+- Remove associated likes when a thread or reply is deleted.
 - Like and unlike threads.
 - Display thread like counts and the current user's like state.
 - Public thread IDs generated using cryptographically secure random bytes.

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type ComponentProps } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -32,13 +33,18 @@ const ThreadComposer = () => {
 
       if (!result.success) {
         setErrorMessage(result.message);
+        toast.error("Unable to create thread.");
         return;
       }
 
       setText("");
+      toast.success("Thread created successfully.");
       router.refresh();
     } catch {
-      setErrorMessage("Unable to publish your thread. Please try again.");
+      const message = "Unable to publish your thread. Please try again.";
+
+      setErrorMessage(message);
+      toast.error("Unable to create thread.");
     } finally {
       setIsSubmitting(false);
     }

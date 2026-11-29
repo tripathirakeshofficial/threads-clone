@@ -4,6 +4,8 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import type { ReactNode } from "react";
 
+import { Toaster } from "@/components/ui/sonner";
+
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"] });
@@ -37,6 +39,8 @@ const RootLayout = ({ children }: { children: ReactNode }) => {
         >
           {children}
         </ClerkProvider>
+
+        <Toaster theme="dark" />
       </body>
     </html>
   );

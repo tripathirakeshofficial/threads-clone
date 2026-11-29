@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type ComponentProps } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -39,13 +40,18 @@ const ReplyComposer = ({ threadId }: ReplyComposerProps) => {
 
       if (!result.success) {
         setErrorMessage(result.message);
+        toast.error("Unable to post reply.");
         return;
       }
 
       setText("");
+      toast.success("Reply posted successfully.");
       router.refresh();
     } catch {
-      setErrorMessage("Unable to publish your reply. Please try again.");
+      const message = "Unable to publish your reply. Please try again.";
+
+      setErrorMessage(message);
+      toast.error("Unable to post reply.");
     } finally {
       setIsSubmitting(false);
     }

@@ -81,7 +81,7 @@ export async function createThread(values: unknown) {
   }
 }
 
-// Delete a thread only when it belongs to the authenticated user.
+// Delete a thread or reply only when it belongs to the authenticated user.
 export async function deleteThread(threadId: unknown) {
   const { userId } = await auth();
 
@@ -114,25 +114,52 @@ export async function deleteThread(threadId: unknown) {
     if (!thread) {
       return {
         success: false,
-        message: "Thread not found.",
+        message: "Thread or reply not found.",
       };
     }
 
     if (!thread.author || String(thread.author._id) !== String(user._id)) {
       return {
         success: false,
-        message: "You can only delete your own threads.",
+        message: "You can only delete your own threads and replies.",
       };
     }
 
-    await deleteThreadInDatabase(new Types.ObjectId(threadId));
+    // Identify replies and retrieve their parent before deletion.
+    const isReply = thread.parentId !== null;
 
+    const parentThread = thread.parentId
+      ? await getThreadById(thread.parentId.toString())
+      : null;
+
+    const result = await deleteThreadInDatabase(new Types.ObjectId(threadId));
+
+    // Do not report success if the database deleted nothing.
+    if (result.deletedCount === 0) {
+      return {
+        success: false,
+        message: "Thread or reply not found or already deleted.",
+      };
+    }
+
+    // Refresh the feed and the relevant public detail page.
     revalidatePath("/");
-    revalidatePath(`/thread/${threadId}`);
+
+    if (isReply) {
+      if (parentThread?.author) {
+        revalidatePath(
+          `/@${parentThread.author.username}/thread/${parentThread.publicId}`,
+        );
+      }
+    } else {
+      revalidatePath(`/@${thread.author.username}/thread/${thread.publicId}`);
+    }
 
     return {
       success: true,
-      message: "Thread deleted successfully.",
+      message: isReply
+        ? "Reply deleted successfully."
+        : "Thread deleted successfully.",
     };
   } catch {
     return {

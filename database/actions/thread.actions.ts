@@ -1,11 +1,13 @@
 import "server-only";
 
-import { randomBytes } from "node:crypto";
 import { Types } from "mongoose";
+import { randomBytes } from "node:crypto";
 
 import connectToDatabase from "@/database";
 import Like from "@/database/models/like.model";
 import Thread from "@/database/models/thread.model";
+
+const MAX_PUBLIC_ID_ATTEMPTS = 3;
 
 export interface ThreadRecord {
   _id: Types.ObjectId;
@@ -22,6 +24,22 @@ export interface ThreadRecord {
   } | null;
 }
 
+// Identify duplicate-key errors specifically affecting the public ID.
+function isPublicIdDuplicateError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+
+  const mongoError = error as {
+    code?: unknown;
+    keyPattern?: Record<string, unknown>;
+  };
+
+  return (
+    mongoError.code === 11000 && mongoError.keyPattern?.publicId !== undefined
+  );
+}
+
 // Create a thread or reply using the authenticated user's MongoDB ID.
 export async function createThread(data: {
   text: string;
@@ -30,12 +48,24 @@ export async function createThread(data: {
 }) {
   await connectToDatabase();
 
-  return Thread.create({
-    publicId: randomBytes(12).toString("base64url"),
-    text: data.text,
-    author: data.authorId,
-    parentId: data.parentId ?? null,
-  });
+  // Retry only when a generated public ID conflicts with an existing record.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await Thread.create({
+        publicId: randomBytes(12).toString("base64url"),
+        text: data.text,
+        author: data.authorId,
+        parentId: data.parentId ?? null,
+      });
+    } catch (error) {
+      if (
+        !isPublicIdDuplicateError(error) ||
+        attempt >= MAX_PUBLIC_ID_ATTEMPTS
+      ) {
+        throw error;
+      }
+    }
+  }
 }
 
 // Retrieve top-level threads with their author details.
@@ -90,28 +120,74 @@ export async function getThreadReplies(
     .lean<ThreadRecord[]>();
 }
 
-// Delete a thread, its direct replies, and their associated likes.
+// Delete a thread and all its descendant replies, or delete one reply only.
+// Remove associated likes and threads atomically in a MongoDB transaction.
 export async function deleteThread(threadId: Types.ObjectId) {
-  await connectToDatabase();
+  const mongoose = await connectToDatabase();
+  const session = await mongoose.startSession();
 
-  const threadsToDelete = await Thread.find({
-    $or: [{ _id: threadId }, { parentId: threadId }],
-  })
-    .select("_id")
-    .lean();
+  let deletedCount = 0;
 
-  const threadIds = threadsToDelete.map((thread) => thread._id);
+  try {
+    await session.withTransaction(async () => {
+      const target = await Thread.findById(threadId)
+        .select("_id parentId")
+        .session(session)
+        .lean<{
+          _id: Types.ObjectId;
+          parentId: Types.ObjectId | null;
+        } | null>();
 
-  if (threadIds.length === 0) {
-    return { deletedCount: 0 };
+      if (!target) {
+        return;
+      }
+
+      const threadIds: Types.ObjectId[] = [target._id];
+
+      // A reply is deleted on its own. A top-level thread includes
+      // all descendants, including any nested replies.
+      if (target.parentId === null) {
+        const visitedIds = new Set<string>([target._id.toString()]);
+        let parentIds = [target._id];
+
+        while (parentIds.length > 0) {
+          const descendants = await Thread.find({
+            parentId: { $in: parentIds },
+          })
+            .select("_id")
+            .session(session)
+            .lean<{ _id: Types.ObjectId }[]>();
+
+          const nextParentIds: Types.ObjectId[] = [];
+
+          for (const descendant of descendants) {
+            const descendantId = descendant._id.toString();
+
+            if (visitedIds.has(descendantId)) {
+              continue;
+            }
+
+            visitedIds.add(descendantId);
+            threadIds.push(descendant._id);
+            nextParentIds.push(descendant._id);
+          }
+
+          parentIds = nextParentIds;
+        }
+      }
+
+      await Like.deleteMany({ threadId: { $in: threadIds } }, { session });
+
+      const result = await Thread.deleteMany(
+        { _id: { $in: threadIds } },
+        { session },
+      );
+
+      deletedCount = result.deletedCount;
+    });
+
+    return { deletedCount };
+  } finally {
+    await session.endSession();
   }
-
-  // Remove likes before deleting their associated threads.
-  await Like.deleteMany({
-    threadId: { $in: threadIds },
-  });
-
-  return Thread.deleteMany({
-    _id: { $in: threadIds },
-  });
 }
