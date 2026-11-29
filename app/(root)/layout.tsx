@@ -19,17 +19,19 @@ const RootGroupLayout = async ({ children }: { children: ReactNode }) => {
     redirect("/onboarding");
   }
 
+  const profileUrl = `/@${existingUser.username}`;
+
   return (
     <>
       <Topbar />
       <main className="flex flex-row">
-        <LeftSidebar />
+        <LeftSidebar profileUrl={profileUrl} />
         <section className="main-container">
           <div className="w-full max-w-4xl">{children}</div>
         </section>
         <RightSidebar />
       </main>
-      <Bottombar />
+      <Bottombar profileUrl={profileUrl} />
     </>
   );
 };

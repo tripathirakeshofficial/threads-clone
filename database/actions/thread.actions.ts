@@ -78,6 +78,33 @@ export async function getFeedThreads(): Promise<ThreadRecord[]> {
     .lean<ThreadRecord[]>();
 }
 
+// Retrieve a user's top-level threads, newest first.
+export async function getUserThreads(
+  authorId: Types.ObjectId,
+): Promise<ThreadRecord[]> {
+  await connectToDatabase();
+
+  return Thread.find({
+    author: authorId,
+    parentId: null,
+  })
+    .sort({ createdAt: -1 })
+    .populate("author", "name username image")
+    .lean<ThreadRecord[]>();
+}
+
+// Count a user's top-level threads, excluding replies.
+export async function getUserThreadCount(
+  authorId: Types.ObjectId,
+): Promise<number> {
+  await connectToDatabase();
+
+  return Thread.countDocuments({
+    author: authorId,
+    parentId: null,
+  });
+}
+
 // Retrieve a thread using its internal MongoDB ID.
 export async function getThreadById(
   threadId: string,

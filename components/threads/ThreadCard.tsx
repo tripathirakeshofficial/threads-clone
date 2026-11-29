@@ -59,8 +59,10 @@ const ThreadCard = ({
   const [isLikePending, startLikeTransition] = useTransition();
 
   const avatar = author.image || "/assets/profile.svg";
-  const isOwner = authorId === currentUserId;
-  const threadUrl = `/@${author.username}/thread/${publicId}`;
+  const isOwner = Boolean(currentUserId) && authorId === currentUserId;
+  const isGuest = !currentUserId;
+  const profileUrl = `/@${author.username}`;
+  const threadUrl = `${profileUrl}/thread/${publicId}`;
 
   const openDeleteDialog = () => {
     if (isPending) return;
@@ -115,7 +117,7 @@ const ThreadCard = ({
   };
 
   const handleLike = () => {
-    if (isLikePending) return;
+    if (isGuest || isLikePending) return;
 
     setErrorMessage("");
 
@@ -144,10 +146,7 @@ const ThreadCard = ({
   return (
     <>
       <article id={id} className="thread-card">
-        <Link
-          href={`/profile/${author.username}`}
-          aria-label={`${author.name}'s profile`}
-        >
+        <Link href={profileUrl} aria-label={`${author.name}'s profile`}>
           <Image
             src={avatar}
             alt={`${author.name}'s profile picture`}
@@ -160,7 +159,7 @@ const ThreadCard = ({
         <div className="thread-card_content">
           <div className="thread-card_header">
             <Link
-              href={`/profile/${author.username}`}
+              href={profileUrl}
               className="text-small-semibold text-light-1"
             >
               {author.name}
@@ -204,8 +203,14 @@ const ThreadCard = ({
             <button
               type="button"
               onClick={handleLike}
-              disabled={isLikePending}
-              aria-label={isLiked ? "Unlike thread" : "Like thread"}
+              disabled={isGuest || isLikePending}
+              aria-label={
+                isGuest
+                  ? "Sign in to like this thread"
+                  : isLiked
+                    ? "Unlike thread"
+                    : "Like thread"
+              }
               aria-pressed={isLiked}
               className={`flex items-center gap-1 text-small-regular transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                 isLiked

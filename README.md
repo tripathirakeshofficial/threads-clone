@@ -9,9 +9,9 @@ The project focuses on building a maintainable social platform with authenticati
 
 ## Current Status
 
-Authentication, user onboarding, thread creation, feed rendering, thread details, replies, thread and reply deletion, and like interactions are implemented.
+Authentication, user onboarding, thread creation, feed rendering, public user profiles, guest profile access, thread details, replies, thread and reply deletion, and like interactions are implemented.
 
-Thread navigation now uses public URLs based on usernames and cryptographically generated public IDs. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
+Thread and profile navigation now use public URLs based on usernames and cryptographically generated public IDs. Guests can view public profiles and threads, while authenticated profile owners can create and manage their own threads. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
 
 Development is ongoing, with additional social features, edge-case handling, and performance improvements planned.
 
@@ -22,6 +22,11 @@ Development is ongoing, with additional social features, edge-case handling, and
 - User authentication and account management with Clerk.
 - User onboarding and MongoDB profile creation.
 - User profiles with name, username, bio, and profile image.
+- Public username-based profile URLs.
+- Public profile access for authenticated and unauthenticated visitors.
+- Display profile information and top-level threads.
+- Display profile thread counts.
+- Show the thread composer only to the profile owner.
 - Create text-based threads (maximum 500 characters).
 - View the chronological home feed.
 - Open individual threads using public URLs.
@@ -33,6 +38,11 @@ Development is ongoing, with additional social features, edge-case handling, and
 - Remove associated likes when a thread or reply is deleted.
 - Like and unlike threads.
 - Display thread like counts and the current user's like state.
+- Guest access to public thread and profile content.
+- Guest visitors can view like counts without accessing authenticated interactions.
+- Sign In and Sign Up actions for guest visitors.
+- Dynamic profile navigation based on the authenticated user's username.
+- Context-aware active navigation for Home and Profile.
 - Public thread IDs generated using cryptographically secure random bytes.
 - Username-based public thread URLs.
 - Shared server-side thread-detail implementation.
@@ -219,12 +229,13 @@ The project is being developed incrementally:
 1. Authentication and user onboarding.
 2. Thread creation, feed, replies, and deletion.
 3. Public thread URL architecture and social interactions.
-4. User discovery and search.
-5. Communities.
-6. Media, mentions, and hashtags.
-7. Feed pagination and performance improvements.
-8. Real-time updates and notifications.
-9. Moderation and additional edge-case handling.
+4. Public user profiles and guest access.
+5. User discovery and search.
+6. Communities.
+7. Media, mentions, and hashtags.
+8. Feed pagination and performance improvements.
+9. Real-time updates and notifications.
+10. Moderation and additional edge-case handling.
 
 ## License
 

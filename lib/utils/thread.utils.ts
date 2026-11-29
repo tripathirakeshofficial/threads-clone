@@ -43,7 +43,7 @@ export interface ThreadCardData {
 // Transform thread records into the data required by ThreadCard.
 export async function buildThreadCardData(
   threads: ThreadInput[],
-  currentUserId: Types.ObjectId,
+  currentUserId: Types.ObjectId | null,
 ): Promise<ThreadCardData[]> {
   const validThreads = threads.filter(
     (thread): thread is ThreadInput & { author: ThreadAuthor } =>
@@ -58,14 +58,16 @@ export async function buildThreadCardData(
     (thread) => new Types.ObjectId(String(thread._id)),
   );
 
-  // Fetch like information in batches instead of querying each thread.
+  // Guests can see like counts but cannot have liked-thread records.
   const [likeCounts, likedThreadIds] = await Promise.all([
     getLikeCounts(threadIds),
-    getLikedThreadIds(currentUserId, threadIds),
+    currentUserId
+      ? getLikedThreadIds(currentUserId, threadIds)
+      : Promise.resolve([]),
   ]);
 
   const likedThreadIdSet = new Set(likedThreadIds);
-  const currentUserIdString = String(currentUserId);
+  const currentUserIdString = currentUserId ? String(currentUserId) : "";
 
   return validThreads.map((thread) => {
     const id = String(thread._id);

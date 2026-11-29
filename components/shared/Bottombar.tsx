@@ -6,22 +6,30 @@ import { usePathname } from "next/navigation";
 
 import { sidebarLinks } from "@/constants";
 
-const Bottombar = () => {
+interface BottombarProps {
+  profileUrl: string;
+}
+
+const Bottombar = ({ profileUrl }: BottombarProps) => {
   const pathname = usePathname();
 
   return (
     <section className="bottombar">
       <div className="bottombar_container">
         {sidebarLinks.map((link) => {
-          const isActive =
-            link.route === "/"
+          const isProfileLink = link.label === "Profile";
+          const href = isProfileLink ? profileUrl : link.route;
+
+          const isActive = isProfileLink
+            ? pathname === profileUrl
+            : link.route === "/"
               ? pathname === "/"
               : pathname === link.route ||
                 pathname.startsWith(`${link.route}/`);
 
           return (
             <Link
-              href={link.route}
+              href={href}
               key={link.label}
               className={`bottombar_link ${isActive ? "bg-primary-500" : ""}`}
               aria-current={isActive ? "page" : undefined}
