@@ -2,6 +2,8 @@ import { Show, SignInButton, SignOutButton, SignUpButton } from "@clerk/nextjs";
 import Image from "next/image";
 import Link from "next/link";
 
+import SearchAutocomplete from "@/components/search/SearchAutocomplete";
+
 const Topbar = () => {
   return (
     <nav className="topbar">
@@ -9,6 +11,10 @@ const Topbar = () => {
         <Image src="/assets/logo.svg" alt="logo" width={28} height={28} />
         <p className="text-heading3-bold text-light-1 max-xs:hidden">Threads</p>
       </Link>
+
+      <div className="mx-4 hidden flex-1 justify-center md:flex">
+        <SearchAutocomplete />
+      </div>
 
       <div className="flex items-center gap-3">
         <Show when="signed-out">

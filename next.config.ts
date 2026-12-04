@@ -17,6 +17,7 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "images.clerk.dev" },
       { protocol: "https", hostname: "uploadthing.com" },
       { protocol: "https", hostname: "placehold.co" },
+      { protocol: "https", hostname: "i.pravatar.cc" },
       {
         protocol: "https",
         hostname: "*.ufs.sh",
