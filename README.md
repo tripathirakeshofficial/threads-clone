@@ -3,15 +3,17 @@
 
 A full-stack social media application inspired by Threads, built with Next.js, React, TypeScript, Clerk, and MongoDB.
 
-The project focuses on building a maintainable social platform with authentication, user profiles, text-based threads, replies, and social interactions.
+The project focuses on building a maintainable social platform with authentication, user profiles, text-based threads, replies, social interactions, and unified search.
 
 **Repository:** [threads-clone](https://github.com/tripathirakeshofficial/threads-clone)
 
 ## Current Status
 
-Authentication, user onboarding, thread creation, feed rendering, public user profiles, guest profile access, thread details, replies, thread and reply deletion, and like interactions are implemented.
+Authentication, user onboarding, thread creation, feed rendering, public user profiles, guest profile access, thread details, replies, thread and reply deletion, like interactions, and unified search are implemented.
 
-Thread and profile navigation now use public URLs based on usernames and cryptographically generated public IDs. Guests can view public profiles and threads, while authenticated profile owners can create and manage their own threads. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
+Search supports people, usernames, and threads through a dedicated search page and autocomplete. Results include relevance-based ranking for the combined Top view, category-specific filtering, pagination, and validated server-side search requests.
+
+Thread and profile navigation use public URLs based on usernames and cryptographically generated public IDs. Guests can view public profiles and threads, while authenticated profile owners can create and manage their own threads. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
 
 Development is ongoing, with additional social features, edge-case handling, and performance improvements planned.
 
@@ -46,6 +48,12 @@ Development is ongoing, with additional social features, edge-case handling, and
 - Public thread IDs generated using cryptographically secure random bytes.
 - Username-based public thread URLs.
 - Shared server-side thread-detail implementation.
+- Unified search across people, usernames, and threads.
+- Search autocomplete with debounced requests, loading and error states, and request cancellation.
+- Dedicated search results page with Top, People, Usernames, and Threads views.
+- Relevance-based ranking for combined Top search results.
+- Paginated search results with validated query, tab, and page parameters.
+- Authenticated search API with server-side input validation.
 - Responsive application layout with navigation and sidebars.
 
 ## Thread URL Architecture
@@ -84,35 +92,40 @@ Public IDs are generated using Node.js cryptographic random bytes and stored wit
 
 ## Tech Stack
 
-| Technology      | Purpose                                 |
-| --------------- | --------------------------------------- |
+| Technology      | Purpose                                  |
+| --------------- | ---------------------------------------- |
 | Next.js 16      | React framework and application routing |
-| React 19        | UI development                          |
-| TypeScript      | Static typing                           |
-| Tailwind CSS    | Styling                                 |
-| Clerk           | Authentication                          |
-| MongoDB Atlas   | Database hosting                        |
-| Mongoose        | MongoDB object modeling                 |
-| Zod             | Input validation                        |
-| React Hook Form | Form management                         |
+| React 19        | UI development                           |
+| TypeScript      | Static typing                            |
+| Tailwind CSS    | Styling                                  |
+| Clerk           | Authentication                           |
+| MongoDB Atlas   | Database hosting                         |
+| Mongoose        | MongoDB object modeling                  |
+| Zod             | Input validation                         |
+| React Hook Form | Form management                          |
 
 ## Project Structure
 
 ```text
 threads-clone/
-├── app/                  # Application routes and layouts
-├── components/           # Reusable UI components
-│   └── threads/          # Thread cards and shared thread details
-├── constants/            # Shared application constants
+├── app/
+│   ├── api/users/search/  # Authenticated search API
+│   └── search/            # Search results page
+├── components/
+│   ├── search/            # Search autocomplete and results
+│   ├── threads/           # Thread cards and shared thread details
+│   └── ui/                # Shared UI primitives
+├── constants/             # Shared application constants
 ├── database/
-│   ├── actions/          # Database operations
-│   ├── migrations/       # Database migration scripts
-│   └── models/           # Mongoose models
+│   ├── actions/           # Database operations
+│   ├── migrations/        # Database migration scripts
+│   └── models/            # Mongoose models
 ├── lib/
-│   ├── actions/          # Server actions
-│   ├── utils/            # Shared utilities
-│   └── validations/      # Input validation
-├── public/               # Static assets
+│   ├── actions/           # Server actions
+│   ├── utils/             # Shared utilities
+│   └── validations/       # Input validation
+├── public/                # Static assets
+├── scripts/               # Development and maintenance scripts
 ├── LICENSE
 ├── README.md
 └── package.json
@@ -230,12 +243,11 @@ The project is being developed incrementally:
 2. Thread creation, feed, replies, and deletion.
 3. Public thread URL architecture and social interactions.
 4. Public user profiles and guest access.
-5. User discovery and search.
-6. Communities.
-7. Media, mentions, and hashtags.
-8. Feed pagination and performance improvements.
-9. Real-time updates and notifications.
-10. Moderation and additional edge-case handling.
+5. Communities.
+6. Media, mentions, and hashtags.
+7. Feed pagination and performance improvements.
+8. Real-time updates and notifications.
+9. Moderation and additional edge-case handling.
 
 ## License
 
