@@ -32,7 +32,6 @@
     @apply rounded-lg bg-primary-500 px-5 py-1.5 text-small-regular !text-light-1 !important;
   }
 
-  /* thread card  */
   /* Thread Card */
   .thread-card {
     @apply -mx-3 flex w-full gap-3 rounded-xl border-b border-dark-4 px-3 py-5 transition-colors duration-200 hover:bg-dark-2/60;
@@ -57,6 +56,7 @@
   .thread-card_bar {
     @apply relative mt-2 w-0.5 grow rounded-full bg-neutral-800;
   }
+
   /* User card */
   .user-card {
     @apply flex flex-col justify-between gap-4 max-xs:rounded-xl max-xs:bg-dark-3 max-xs:p-4 xs:flex-row xs:items-center;
@@ -147,7 +147,7 @@
   @apply focus-visible:ring-0 focus-visible:ring-transparent focus-visible:ring-offset-0 !important;
 }
 
-/* Account Profile  */
+/* Account Profile */
 .account-form_image-label {
   @apply flex h-24 w-24 items-center justify-center rounded-full bg-dark-4 !important;
 }
@@ -178,4 +178,9 @@ input:-webkit-autofill:active {
   -webkit-text-fill-color: #f9fafb !important;
   caret-color: #f9fafb;
   transition: background-color 9999s ease-out;
+}
+
+/* Show a pointer cursor on the native search clear button. */
+input[type="search"]::-webkit-search-cancel-button {
+  cursor: pointer;
 }

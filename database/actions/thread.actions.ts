@@ -99,11 +99,14 @@ export async function createThread(data: {
   }
 }
 
-// Retrieve top-level threads with their author details.
+// Retrieve global top-level threads with their author details.
 export async function getFeedThreads(): Promise<ThreadRecord[]> {
   await connectToDatabase();
 
-  return Thread.find({ parentId: null })
+  return Thread.find({
+    parentId: null,
+    communityId: null,
+  })
     .sort({ createdAt: -1 })
     .populate("author", "name username image")
     .lean<ThreadRecord[]>();
