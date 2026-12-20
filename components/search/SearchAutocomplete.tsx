@@ -239,7 +239,7 @@ const SearchAutocomplete = () => {
               width={14}
               height={14}
               strokeWidth={1.75}
-              className="!h-3.5 !w-3.5 shrink-0 text-gray-400"
+              className="h-3.5! w-3.5! shrink-0 text-gray-400"
             />
           </span>
 

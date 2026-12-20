@@ -157,7 +157,7 @@ const CommunityHeader = ({ community }: CommunityHeaderProps) => {
   return (
     <>
       <section className="overflow-hidden rounded-2xl border border-dark-4 bg-dark-2">
-        <div className="relative h-44 w-full bg-gradient-to-r from-purple-900 to-indigo-900 sm:h-56">
+        <div className="relative h-44 w-full bg-linear-to-r from-purple-900 to-indigo-900 sm:h-56">
           {community.image && (
             <>
               <Image
@@ -168,16 +168,16 @@ const CommunityHeader = ({ community }: CommunityHeaderProps) => {
                 sizes="(max-width: 768px) 100vw, 896px"
                 className="object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-black/10" />
+              <div className="absolute inset-0 bg-linear-to-t from-black/75 via-black/20 to-black/10" />
             </>
           )}
 
           <div className="absolute bottom-4 left-5 right-5 flex items-end justify-between gap-3 sm:left-8 sm:right-8">
-            <h1 className="text-2xl font-bold text-white drop-shadow sm:text-3xl">
+            <h1 className="text-2xl font-bold text-white drop-shadow-sm sm:text-3xl">
               {community.name}
             </h1>
 
-            <span className="shrink-0 rounded-full bg-black/50 px-3 py-1 text-xs font-medium text-white backdrop-blur">
+            <span className="shrink-0 rounded-full bg-black/50 px-3 py-1 text-xs font-medium text-white backdrop-blur-sm">
               {community.visibility === "private" ? "Private" : "Public"}
             </span>
           </div>

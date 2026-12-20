@@ -101,7 +101,7 @@ const renderThreadResult = (thread: SearchThread) => (
       </div>
     </div>
 
-    <p className="whitespace-pre-wrap break-words text-sm text-light-1">
+    <p className="whitespace-pre-wrap wrap-break-word text-sm text-light-1">
       {thread.text}
     </p>
   </Link>

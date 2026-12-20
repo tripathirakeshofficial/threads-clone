@@ -31,8 +31,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
         classNames: {
           toast:
             "group toast group-[.toaster]:bg-white group-[.toaster]:text-slate-950 group-[.toaster]:border-slate-200 group-[.toaster]:shadow-lg dark:group-[.toaster]:bg-slate-950 dark:group-[.toaster]:text-slate-50 dark:group-[.toaster]:border-slate-800",
-          success: "!border-green-500 !bg-green-950 !text-green-100",
-          error: "!border-red-500 !bg-red-950 !text-red-100",
+          success: "border-green-500! bg-green-950! text-green-100!",
+          error: "border-red-500! bg-red-950! text-red-100!",
           description:
             "group-[.toast]:text-slate-500 dark:group-[.toast]:text-slate-400",
           actionButton:

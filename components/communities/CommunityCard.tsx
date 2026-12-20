@@ -65,7 +65,7 @@ const CommunityCard = ({ community }: CommunityCardProps) => {
       </div>
 
       {community.description ? (
-        <p className="line-clamp-3 whitespace-pre-wrap break-words text-sm text-gray-400">
+        <p className="line-clamp-3 whitespace-pre-wrap wrap-break-word text-sm text-gray-400">
           {community.description}
         </p>
       ) : (
