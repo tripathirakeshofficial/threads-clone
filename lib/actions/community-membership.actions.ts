@@ -14,48 +14,88 @@ import {
   isValidCommunityId,
 } from "@/lib/actions/community.helpers";
 
+interface CommunityRecord {
+  _id: Types.ObjectId;
+  ownerId: {
+    _id: Types.ObjectId;
+  } | null;
+}
+
+type MembershipContextResult =
+  | {
+      ok: true;
+      normalizedPublicId: string;
+      userId: Types.ObjectId;
+      community: CommunityRecord;
+    }
+  | {
+      ok: false;
+      message: string;
+    };
+
+const JOIN_STATUS_MESSAGES: Record<string, string> = {
+  active: "You have joined this Community.",
+  pending: "Your membership request has been submitted.",
+  banned: "You cannot join this Community.",
+  owner: "You already own this Community.",
+  "not-found": "Community is no longer available.",
+};
+
+const LEAVE_STATUS_MESSAGES: Record<string, string> = {
+  left: "You have left this Community.",
+  owner: "The Community owner cannot leave their own Community.",
+  "not-member": "You are not an active member of this Community.",
+  "not-found": "Community is no longer available.",
+};
+
+/**
+ * Validates the community ID, authenticates the caller, and loads the target community.
+ */
+const resolveCommunityMembershipContext = async (
+  publicId: string,
+): Promise<MembershipContextResult> => {
+  if (!isValidCommunityId(publicId)) {
+    return { ok: false, message: "Invalid Community identifier." };
+  }
+
+  const normalizedPublicId = publicId.trim();
+  const user = await getAuthenticatedDatabaseUser();
+
+  if (!user) {
+    return { ok: false, message: "Unauthorized or user profile not found." };
+  }
+
+  const community = await getCommunityByPublicId(normalizedPublicId);
+
+  if (!community) {
+    return { ok: false, message: "Community not found." };
+  }
+
+  return {
+    ok: true,
+    normalizedPublicId,
+    userId: user._id,
+    community: community as unknown as CommunityRecord,
+  };
+};
+
+const revalidateCommunityMembershipPaths = (normalizedPublicId: string) => {
+  revalidatePath("/communities");
+  revalidatePath(`/communities/${normalizedPublicId}`);
+};
+
 // Retrieve the authenticated user's membership status in a Community.
 export const fetchCommunityMembership = async (publicId: string) => {
   try {
-    if (!isValidCommunityId(publicId)) {
-      return {
-        success: false,
-        message: "Invalid Community identifier.",
-        data: null,
-      };
+    const context = await resolveCommunityMembershipContext(publicId);
+
+    if (!context.ok) {
+      return { success: false, message: context.message, data: null };
     }
 
-    const user = await getAuthenticatedDatabaseUser();
+    const { community, userId } = context;
 
-    if (!user) {
-      return {
-        success: false,
-        message: "Unauthorized or user profile not found.",
-        data: null,
-      };
-    }
-
-    const community = await getCommunityByPublicId(publicId.trim());
-
-    if (!community) {
-      return {
-        success: false,
-        message: "Community not found.",
-        data: null,
-      };
-    }
-
-    const communityRecord = community as unknown as {
-      _id: Types.ObjectId;
-      ownerId: {
-        _id: Types.ObjectId;
-      } | null;
-    };
-
-    if (
-      communityRecord.ownerId &&
-      String(communityRecord.ownerId._id) === String(user._id)
-    ) {
+    if (community.ownerId && String(community.ownerId._id) === String(userId)) {
       return {
         success: true,
         message: "Community owner.",
@@ -64,8 +104,8 @@ export const fetchCommunityMembership = async (publicId: string) => {
     }
 
     const membership = (await getCommunityMembership(
-      communityRecord._id,
-      user._id,
+      community._id,
+      userId,
     )) as { status: string; role: string } | null;
 
     if (membership) {
@@ -84,7 +124,9 @@ export const fetchCommunityMembership = async (publicId: string) => {
       message: "No membership found.",
       data: { status: "none" as const, role: null },
     };
-  } catch {
+  } catch (error) {
+    console.error("Failed to fetch community membership:", error);
+
     return {
       success: false,
       message: "Unable to retrieve membership. Please try again.",
@@ -96,65 +138,38 @@ export const fetchCommunityMembership = async (publicId: string) => {
 // Join a public Community or request access to a private Community.
 export const joinCommunity = async (publicId: string) => {
   try {
-    if (!isValidCommunityId(publicId)) {
-      return {
-        success: false,
-        message: "Invalid Community identifier.",
-        data: null,
-      };
+    const context = await resolveCommunityMembershipContext(publicId);
+
+    if (!context.ok) {
+      return { success: false, message: context.message, data: null };
     }
 
-    const user = await getAuthenticatedDatabaseUser();
-
-    if (!user) {
-      return {
-        success: false,
-        message: "Unauthorized or user profile not found.",
-        data: null,
-      };
-    }
-
-    const community = await getCommunityByPublicId(publicId.trim());
-
-    if (!community) {
-      return {
-        success: false,
-        message: "Community not found.",
-        data: null,
-      };
-    }
-
-    const communityRecord = community as unknown as {
-      _id: Types.ObjectId;
-    };
-
-    const result = await joinCommunityInDatabase(communityRecord._id, user._id);
-
-    const messages: Record<string, string> = {
-      active: "You have joined this Community.",
-      pending: "Your membership request has been submitted.",
-      banned: "You cannot join this Community.",
-      owner: "You already own this Community.",
-      "not-found": "Community is no longer available.",
-    };
+    const result = await joinCommunityInDatabase(
+      context.community._id,
+      context.userId,
+    );
 
     if (result.status === "banned" || result.status === "not-found") {
       return {
         success: false,
-        message: messages[result.status],
+        message: JOIN_STATUS_MESSAGES[result.status],
         data: result,
       };
     }
 
-    revalidatePath("/communities");
-    revalidatePath(`/communities/${publicId.trim()}`);
+    if (result.status !== "owner") {
+      revalidateCommunityMembershipPaths(context.normalizedPublicId);
+    }
 
     return {
       success: true,
-      message: messages[result.status] ?? "Membership status retrieved.",
+      message:
+        JOIN_STATUS_MESSAGES[result.status] ?? "Membership status retrieved.",
       data: result,
     };
-  } catch {
+  } catch (error) {
+    console.error("Failed to join community:", error);
+
     return {
       success: false,
       message: "Unable to process your membership request. Please try again.",
@@ -166,67 +181,37 @@ export const joinCommunity = async (publicId: string) => {
 // Leave a Community by removing the authenticated user's active membership.
 export const leaveCommunity = async (publicId: string) => {
   try {
-    if (!isValidCommunityId(publicId)) {
-      return {
-        success: false,
-        message: "Invalid Community identifier.",
-        data: null,
-      };
+    const context = await resolveCommunityMembershipContext(publicId);
+
+    if (!context.ok) {
+      return { success: false, message: context.message, data: null };
     }
-
-    const user = await getAuthenticatedDatabaseUser();
-
-    if (!user) {
-      return {
-        success: false,
-        message: "Unauthorized or user profile not found.",
-        data: null,
-      };
-    }
-
-    const community = await getCommunityByPublicId(publicId.trim());
-
-    if (!community) {
-      return {
-        success: false,
-        message: "Community not found.",
-        data: null,
-      };
-    }
-
-    const communityRecord = community as unknown as {
-      _id: Types.ObjectId;
-    };
 
     const result = await leaveCommunityInDatabase(
-      communityRecord._id,
-      user._id,
+      context.community._id,
+      context.userId,
     );
-
-    const messages: Record<string, string> = {
-      left: "You have left this Community.",
-      owner: "The Community owner cannot leave their own Community.",
-      "not-member": "You are not an active member of this Community.",
-      "not-found": "Community is no longer available.",
-    };
 
     if (result.status !== "left") {
       return {
         success: false,
-        message: messages[result.status] ?? "Unable to leave this Community.",
+        message:
+          LEAVE_STATUS_MESSAGES[result.status] ??
+          "Unable to leave this Community.",
         data: result,
       };
     }
 
-    revalidatePath("/communities");
-    revalidatePath(`/communities/${publicId.trim()}`);
+    revalidateCommunityMembershipPaths(context.normalizedPublicId);
 
     return {
       success: true,
-      message: messages.left,
+      message: LEAVE_STATUS_MESSAGES.left,
       data: result,
     };
-  } catch {
+  } catch (error) {
+    console.error("Failed to leave community:", error);
+
     return {
       success: false,
       message: "Unable to leave this Community. Please try again.",
