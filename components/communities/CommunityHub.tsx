@@ -1,41 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
 
 import CommunityCard from "@/components/communities/CommunityCard";
 import SearchInput from "@/components/search/SearchInput";
 import SearchPagination from "@/components/search/SearchPagination";
 import { Button } from "@/components/ui/button";
 import {
-  fetchExploreCommunities,
-  fetchJoinedCommunities,
-  fetchSuggestedCommunities,
-} from "@/lib/actions/community-discovery.actions";
-
-type CommunityTab = "joined" | "suggested" | "explore";
-
-interface CommunityData {
-  publicId: string;
-  name: string;
-  description: string;
-  image: string;
-  visibility: "public" | "private";
-  memberCount: number;
-  ownerId: {
-    name: string;
-    username: string;
-    image: string;
-  };
-}
-
-interface CommunityListData {
-  communities: CommunityData[];
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
-}
+  type CommunityTab,
+  MAX_SEARCH_LENGTH,
+  MIN_SEARCH_LENGTH,
+  useCommunityDiscovery,
+} from "@/hooks/useCommunityDiscovery";
 
 const COMMUNITY_TABS: {
   value: CommunityTab;
@@ -46,115 +22,23 @@ const COMMUNITY_TABS: {
   { value: "explore", label: "Explore" },
 ];
 
-const MIN_SEARCH_LENGTH = 3;
-const MAX_SEARCH_LENGTH = 100;
-const PAGE_LIMIT = 12;
-
 interface CommunityHubProps {
   initialTab?: CommunityTab;
 }
 
 const CommunityHub = ({ initialTab = "explore" }: CommunityHubProps) => {
-  const [activeTab, setActiveTab] = useState<CommunityTab>(initialTab);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
-  const [retryVersion, setRetryVersion] = useState(0);
-
-  const [communityData, setCommunityData] = useState<CommunityListData | null>(
-    null,
-  );
-
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const requestId = useRef(0);
-
-  const normalizedSearchTerm = searchTerm.trim();
-  const canSearch = normalizedSearchTerm.length >= MIN_SEARCH_LENGTH;
-
-  useEffect(() => {
-    const currentRequestId = ++requestId.current;
-
-    const loadCommunities = async () => {
-      setIsLoading(true);
-      setError("");
-
-      try {
-        const result =
-          activeTab === "joined"
-            ? await fetchJoinedCommunities(
-                currentPage,
-                PAGE_LIMIT,
-                normalizedSearchTerm,
-              )
-            : activeTab === "suggested"
-              ? await fetchSuggestedCommunities(
-                  currentPage,
-                  PAGE_LIMIT,
-                  normalizedSearchTerm,
-                )
-              : await fetchExploreCommunities(
-                  currentPage,
-                  PAGE_LIMIT,
-                  normalizedSearchTerm,
-                );
-
-        if (currentRequestId !== requestId.current) {
-          return;
-        }
-
-        if (!result.success || !result.data) {
-          setCommunityData(null);
-          setError(result.message || "Unable to retrieve Communities.");
-          return;
-        }
-
-        setCommunityData(result.data as CommunityListData);
-
-        if (result.data.page !== currentPage) {
-          setCurrentPage(result.data.page);
-        }
-      } catch {
-        if (currentRequestId !== requestId.current) {
-          return;
-        }
-
-        setCommunityData(null);
-        setError("Something went wrong. Please try again.");
-      } finally {
-        if (currentRequestId === requestId.current) {
-          setIsLoading(false);
-        }
-      }
-    };
-
-    const timeoutId = setTimeout(() => {
-      void loadCommunities();
-    }, 300);
-
-    return () => {
-      clearTimeout(timeoutId);
-      requestId.current += 1;
-    };
-  }, [activeTab, currentPage, normalizedSearchTerm, retryVersion]);
-
-  const handleSearchChange = (value: string) => {
-    setSearchTerm(value);
-    setCurrentPage(1);
-  };
-
-  const handleTabChange = (tab: CommunityTab) => {
-    setActiveTab(tab);
-    setCurrentPage(1);
-  };
-
-  const handlePageChange = (page: number) => {
-    setCurrentPage(page);
-  };
-
-  const handleRetry = () => {
-    setRetryVersion((version) => version + 1);
-  };
+  const {
+    activeTab,
+    searchTerm,
+    isSearching,
+    communityData,
+    isLoading,
+    error,
+    handleSearchChange,
+    handleTabChange,
+    handlePageChange,
+    handleRetry,
+  } = useCommunityDiscovery(initialTab);
 
   return (
     <section className="flex flex-col gap-6">
@@ -176,7 +60,7 @@ const CommunityHub = ({ initialTab = "explore" }: CommunityHubProps) => {
         minLength={MIN_SEARCH_LENGTH}
         maxLength={MAX_SEARCH_LENGTH}
         onChange={handleSearchChange}
-        onSubmit={() => setCurrentPage(1)}
+        onSubmit={() => handlePageChange(1)}
       />
 
       <div
@@ -235,7 +119,7 @@ const CommunityHub = ({ initialTab = "explore" }: CommunityHubProps) => {
             ) : (
               <div className="py-12 text-center">
                 <p className="text-sm font-medium text-light-1">
-                  {canSearch
+                  {isSearching
                     ? "No Communities found."
                     : activeTab === "joined"
                       ? "You haven't joined any Communities yet."
@@ -245,7 +129,7 @@ const CommunityHub = ({ initialTab = "explore" }: CommunityHubProps) => {
                 </p>
 
                 <p className="mt-2 text-sm text-gray-500">
-                  {canSearch
+                  {isSearching
                     ? "Try a different search term."
                     : activeTab === "joined"
                       ? "Explore Communities and find a space that interests you."
