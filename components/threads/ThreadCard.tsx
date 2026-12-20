@@ -174,6 +174,7 @@ const ThreadCard = ({
             <time
               dateTime={new Date(createdAt).toISOString()}
               className="text-small-regular text-gray-500"
+              suppressHydrationWarning
             >
               {formatRelativeTime(createdAt)}
             </time>
