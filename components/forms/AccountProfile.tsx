@@ -1,13 +1,12 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
-import type { ChangeEvent } from "react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
 
+import ProfilePhotoField from "@/components/forms/ProfilePhotoField";
 import { Button } from "@/components/ui/button";
 import {
   Form,
@@ -15,12 +14,12 @@ import {
   FormField,
   FormItem,
   FormLabel,
+  FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { onboardUser } from "@/lib/actions/user.actions";
 import { useUploadThing } from "@/lib/uploadthing";
-import { isBase64Image } from "@/lib/utils";
 import { UserValidation } from "@/lib/validations/user";
 
 interface Props {
@@ -44,7 +43,7 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
   const [files, setFiles] = useState<File[]>([]);
   const [errorMessage, setErrorMessage] = useState("");
 
-  const { startUpload } = useUploadThing("media");
+  const { startUpload, isUploading } = useUploadThing("media");
 
   const form = useForm<UserFormInput, unknown, UserFormOutput>({
     resolver: zodResolver(UserValidation),
@@ -56,54 +55,7 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
     },
   });
 
-  const handleImage = (
-    e: ChangeEvent<HTMLInputElement>,
-    fieldChange: (value: string) => void,
-  ) => {
-    const file = e.target.files?.[0];
-
-    if (!file) return;
-
-    setErrorMessage("");
-
-    // Validate the selected image before reading it.
-    if (!file.type.startsWith("image/")) {
-      setErrorMessage("Please select a valid image file.");
-      setFiles([]);
-      e.target.value = "";
-      return;
-    }
-
-    // Keep the client-side limit consistent with UploadThing.
-    if (file.size > 4 * 1024 * 1024) {
-      setErrorMessage("Image size must not exceed 4 MB.");
-      setFiles([]);
-      e.target.value = "";
-      return;
-    }
-
-    const fileReader = new FileReader();
-
-    fileReader.onload = () => {
-      const imageDataUrl = fileReader.result?.toString() || "";
-
-      if (!imageDataUrl) {
-        setErrorMessage("Unable to read the selected image.");
-        setFiles([]);
-        return;
-      }
-
-      setFiles([file]);
-      fieldChange(imageDataUrl);
-    };
-
-    fileReader.onerror = () => {
-      setErrorMessage("Unable to read the selected image.");
-      setFiles([]);
-    };
-
-    fileReader.readAsDataURL(file);
-  };
+  const isBusy = isUploading || form.formState.isSubmitting;
 
   const onSubmit = async (values: UserFormOutput) => {
     setErrorMessage("");
@@ -111,13 +63,8 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
     try {
       let profilePhoto = values.profile_photo;
 
-      // Upload a new image only when the profile photo has changed.
-      if (isBase64Image(profilePhoto)) {
-        if (files.length === 0) {
-          setErrorMessage("Please select your profile image again.");
-          return;
-        }
-
+      // Upload a new image only when the user has selected a new file.
+      if (files.length > 0) {
         const uploadResponse = await startUpload(files);
         const uploadedImageUrl = uploadResponse?.[0]?.ufsUrl;
 
@@ -159,38 +106,20 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
           control={form.control}
           name="profile_photo"
           render={({ field }) => (
-            <FormItem className="flex items-center gap-4">
-              <FormLabel className="account-form_image-label">
-                {field.value ? (
-                  <Image
-                    src={field.value}
-                    alt="profile photo"
-                    width={96}
-                    height={96}
-                    priority
-                    className="rounded-full object-contain"
-                  />
-                ) : (
-                  <Image
-                    src="/assets/profile.svg"
-                    alt="profile photo"
-                    width={24}
-                    height={24}
-                    className="object-contain"
-                  />
-                )}
-              </FormLabel>
-
-              <FormControl className="flex-1 text-base-semibold text-gray-200">
-                <Input
-                  type="file"
-                  accept="image/*"
-                  placeholder="upload a photo"
-                  className="account-form_image-input"
-                  onChange={(e) => handleImage(e, field.onChange)}
-                />
-              </FormControl>
-            </FormItem>
+            <ProfilePhotoField
+              value={field.value}
+              disabled={isBusy}
+              onSelectFile={(file, previewUrl) => {
+                setFiles([file]);
+                field.onChange(previewUrl);
+              }}
+              onError={(message) => {
+                setErrorMessage(message);
+                if (message) {
+                  setFiles([]);
+                }
+              }}
+            />
           )}
         />
 
@@ -198,7 +127,7 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
           control={form.control}
           name="name"
           render={({ field }) => (
-            <FormItem className="flex flex-col gap-3 w-full">
+            <FormItem className="flex w-full flex-col gap-3">
               <FormLabel className="text-base-semibold text-light-2">
                 Name
               </FormLabel>
@@ -206,10 +135,13 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
               <FormControl>
                 <Input
                   type="text"
+                  disabled={isBusy}
                   className="account-form_input no-focus"
                   {...field}
                 />
               </FormControl>
+
+              <FormMessage />
             </FormItem>
           )}
         />
@@ -218,7 +150,7 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
           control={form.control}
           name="username"
           render={({ field }) => (
-            <FormItem className="flex flex-col gap-3 w-full">
+            <FormItem className="flex w-full flex-col gap-3">
               <FormLabel className="text-base-semibold text-light-2">
                 Username
               </FormLabel>
@@ -226,10 +158,13 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
               <FormControl>
                 <Input
                   type="text"
+                  disabled={isBusy}
                   className="account-form_input no-focus"
                   {...field}
                 />
               </FormControl>
+
+              <FormMessage />
             </FormItem>
           )}
         />
@@ -238,7 +173,7 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
           control={form.control}
           name="bio"
           render={({ field }) => (
-            <FormItem className="flex flex-col gap-3 w-full">
+            <FormItem className="flex w-full flex-col gap-3">
               <FormLabel className="text-base-semibold text-light-2">
                 Bio
               </FormLabel>
@@ -246,11 +181,14 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
               <FormControl>
                 <Textarea
                   rows={10}
+                  disabled={isBusy}
                   className="account-form_input no-focus"
                   {...field}
                   value={field.value ?? ""}
                 />
               </FormControl>
+
+              <FormMessage />
             </FormItem>
           )}
         />
@@ -261,12 +199,12 @@ const AccountProfile = ({ user, btnTitle }: Props) => {
           </p>
         )}
 
-        <Button
-          type="submit"
-          disabled={form.formState.isSubmitting}
-          className="bg-primary-500"
-        >
-          {form.formState.isSubmitting ? "Saving..." : btnTitle}
+        <Button type="submit" disabled={isBusy} className="bg-primary-500">
+          {isUploading
+            ? "Uploading image..."
+            : form.formState.isSubmitting
+              ? "Saving..."
+              : btnTitle}
         </Button>
       </form>
     </Form>
