@@ -1,28 +1,38 @@
 "use client";
 
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
 import { sidebarLinks } from "@/constants";
 
-import Link from "next/link";
-import Image from "next/image";
-import { usePathname, useRouter } from "next/navigation";
+interface BottombarProps {
+  profileUrl: string;
+}
 
-function Bottombar() {
-  const router = useRouter();
+const Bottombar = ({ profileUrl }: BottombarProps) => {
   const pathname = usePathname();
 
   return (
     <section className="bottombar">
       <div className="bottombar_container">
         {sidebarLinks.map((link) => {
-          const isActive =
-            (pathname.includes(link.route) && link.route.length > 1) ||
-            pathname === link.route;
+          const isProfileLink = link.label === "Profile";
+          const href = isProfileLink ? profileUrl : link.route;
+
+          const isActive = isProfileLink
+            ? pathname === profileUrl
+            : link.route === "/"
+              ? pathname === "/"
+              : pathname === link.route ||
+                pathname.startsWith(`${link.route}/`);
 
           return (
             <Link
-              href={link.route}
+              href={href}
               key={link.label}
-              className={`bottombar_link ${isActive && "bg-primary-500"}`}
+              className={`bottombar_link ${isActive ? "bg-primary-500" : ""}`}
+              aria-current={isActive ? "page" : undefined}
             >
               <Image
                 src={link.imgURL}
@@ -39,6 +49,6 @@ function Bottombar() {
       </div>
     </section>
   );
-}
+};
 
 export default Bottombar;

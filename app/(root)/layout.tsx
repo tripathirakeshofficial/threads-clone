@@ -1,41 +1,39 @@
-import { ClerkProvider } from "@clerk/nextjs";
-import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { auth } from "@clerk/nextjs/server";
+import { redirect } from "next/navigation";
+import type { ReactNode } from "react";
 
-import "../globals.css";
-
-import Topbar from "@/components/shared/Topbar";
+import Bottombar from "@/components/shared/Bottombar";
 import LeftSidebar from "@/components/shared/LeftSidebar";
 import RightSidebar from "@/components/shared/RightSidebar";
-import Bottombar from "@/components/shared/Bottombar";
+import Topbar from "@/components/shared/Topbar";
+import { getUserByClerkId } from "@/database/actions/user.actions";
 
-const inter = Inter({ subsets: ["latin"] });
+const RootGroupLayout = async ({ children }: { children: ReactNode }) => {
+  // Require an authenticated Clerk session.
+  const { userId } = await auth.protect();
 
-export const metadata: Metadata = {
-  title: "Threads",
-  description: "Threads Clone App",
+  // Ensure the authenticated user has completed application onboarding.
+  const existingUser = await getUserByClerkId(userId);
+
+  if (!existingUser) {
+    redirect("/onboarding");
+  }
+
+  const profileUrl = `/@${existingUser.username}`;
+
+  return (
+    <>
+      <Topbar />
+      <main className="flex flex-row">
+        <LeftSidebar profileUrl={profileUrl} />
+        <section className="main-container">
+          <div className="w-full max-w-4xl">{children}</div>
+        </section>
+        <RightSidebar />
+      </main>
+      <Bottombar profileUrl={profileUrl} />
+    </>
+  );
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  return (
-    <ClerkProvider>
-      <html lang="en">
-        <body className={inter.className}>
-          <Topbar />
-          <main className="flex flex-row">
-            <LeftSidebar />
-            <section className="main-container">
-              <div className="w-full max-w-4xl">{children}</div>
-            </section>
-            <RightSidebar />
-          </main>
-          <Bottombar />
-        </body>
-      </html>
-    </ClerkProvider>
-  );
-}
+export default RootGroupLayout;
