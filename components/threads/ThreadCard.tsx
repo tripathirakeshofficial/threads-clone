@@ -1,23 +1,19 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { toast } from "sonner";
+import { useState } from "react";
 
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { likeThread, unlikeThread } from "@/lib/actions/like.actions";
-import { deleteThread } from "@/lib/actions/thread.actions";
+import { useThreadActions } from "@/hooks/useThreadActions";
 import { formatRelativeTime } from "@/lib/utils";
+
+// Lazy-load the confirmation modal so Radix AlertDialog isn't bundled on every feed card
+const DeleteThreadDialog = dynamic(
+  () => import("@/components/threads/DeleteThreadDialog"),
+  { ssr: false },
+);
 
 interface ThreadCardProps {
   id: string;
@@ -48,15 +44,7 @@ const ThreadCard = ({
   isLiked: initialIsLiked,
   author,
 }: ThreadCardProps) => {
-  const router = useRouter();
-  const pathname = usePathname();
-
-  const [errorMessage, setErrorMessage] = useState("");
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-  const [likeCount, setLikeCount] = useState(initialLikeCount);
-  const [isLiked, setIsLiked] = useState(initialIsLiked);
-  const [isPending, startTransition] = useTransition();
-  const [isLikePending, startLikeTransition] = useTransition();
 
   const avatar = author.image || "/assets/profile.svg";
   const isOwner = Boolean(currentUserId) && authorId === currentUserId;
@@ -64,83 +52,38 @@ const ThreadCard = ({
   const profileUrl = `/@${author.username}`;
   const threadUrl = `${profileUrl}/thread/${publicId}`;
 
-  const openDeleteDialog = () => {
-    if (isPending) return;
+  const parsedDate = new Date(createdAt);
+  const isoDate = Number.isNaN(parsedDate.getTime())
+    ? undefined
+    : parsedDate.toISOString();
 
+  const {
+    errorMessage,
+    setErrorMessage,
+    likeCount,
+    isLiked,
+    isDeletePending,
+    isLikePending,
+    handleLike,
+    handleDelete,
+  } = useThreadActions({
+    id,
+    isReply,
+    isGuest,
+    threadUrl,
+    initialLikeCount,
+    initialIsLiked,
+  });
+
+  const openDeleteDialog = () => {
+    if (isDeletePending) return;
     setErrorMessage("");
     setIsDeleteDialogOpen(true);
   };
 
-  const handleDelete = () => {
-    if (isPending) return;
-
+  const closeDeleteDialog = () => {
     setErrorMessage("");
-
-    startTransition(async () => {
-      try {
-        const result = await deleteThread(id);
-
-        if (!result.success) {
-          const message =
-            result.message ??
-            `Unable to delete ${isReply ? "reply" : "thread"}. Please try again.`;
-
-          setErrorMessage(message);
-          toast.error(
-            isReply ? "Unable to delete reply." : "Unable to delete thread.",
-          );
-          return;
-        }
-
-        setIsDeleteDialogOpen(false);
-
-        toast.success(
-          isReply
-            ? "Reply deleted successfully."
-            : "Thread deleted successfully.",
-        );
-
-        if (pathname === threadUrl || pathname === `/thread/${id}`) {
-          router.push("/");
-        } else {
-          router.refresh();
-        }
-      } catch {
-        const message = `Unable to delete ${isReply ? "reply" : "thread"}. Please try again.`;
-
-        setErrorMessage(message);
-        toast.error(
-          isReply ? "Unable to delete reply." : "Unable to delete thread.",
-        );
-      }
-    });
-  };
-
-  const handleLike = () => {
-    if (isGuest || isLikePending) return;
-
-    setErrorMessage("");
-
-    const nextIsLiked = !isLiked;
-
-    setIsLiked(nextIsLiked);
-    setLikeCount((count) => Math.max(0, count + (nextIsLiked ? 1 : -1)));
-
-    startLikeTransition(async () => {
-      const action = nextIsLiked ? likeThread : unlikeThread;
-      const result = await action(id);
-
-      if (!result.success) {
-        setIsLiked(!nextIsLiked);
-        setLikeCount((count) => Math.max(0, count + (nextIsLiked ? -1 : 1)));
-        setErrorMessage(
-          result.message ?? "Unable to update the like. Please try again.",
-        );
-        return;
-      }
-
-      router.refresh();
-    });
+    setIsDeleteDialogOpen(false);
   };
 
   return (
@@ -172,7 +115,7 @@ const ThreadCard = ({
             <span className="text-small-regular text-gray-500">·</span>
 
             <time
-              dateTime={new Date(createdAt).toISOString()}
+              dateTime={isoDate}
               className="text-small-regular text-gray-500"
               suppressHydrationWarning
             >
@@ -184,7 +127,7 @@ const ThreadCard = ({
                 type="button"
                 variant="ghost"
                 onClick={openDeleteDialog}
-                disabled={isPending}
+                disabled={isDeletePending}
                 className="ml-auto h-auto px-2 py-1 text-small-regular text-red-500 hover:bg-transparent hover:text-red-400"
               >
                 Delete
@@ -234,62 +177,17 @@ const ThreadCard = ({
         </div>
       </article>
 
-      <AlertDialog
-        open={isDeleteDialogOpen}
-        onOpenChange={(open) => {
-          if (!isPending) {
-            setIsDeleteDialogOpen(open);
-          }
-        }}
-      >
-        <AlertDialogContent className="border-dark-4 bg-dark-2 text-light-1">
-          <AlertDialogHeader className="text-center sm:text-center">
-            <AlertDialogTitle className="text-light-1">
-              {isReply ? "Delete this reply?" : "Delete this thread?"}
-            </AlertDialogTitle>
-
-            <AlertDialogDescription className="text-gray-400">
-              {isReply
-                ? "This reply will be permanently deleted. The parent thread and other replies will remain."
-                : "This thread and all its replies will be permanently deleted. This action cannot be undone."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          {errorMessage && (
-            <p role="alert" className="text-center text-sm text-red-500">
-              {errorMessage}
-            </p>
-          )}
-
-          <AlertDialogFooter className="gap-2 sm:justify-center">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isPending}
-              className="border-dark-4 bg-dark-2 text-light-1 hover:bg-dark-3 hover:text-light-1"
-              onClick={() => {
-                setErrorMessage("");
-                setIsDeleteDialogOpen(false);
-              }}
-            >
-              No
-            </Button>
-
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={isPending}
-              onClick={handleDelete}
-            >
-              {isPending
-                ? "Deleting..."
-                : isReply
-                  ? "Yes, delete reply"
-                  : "Yes, delete thread"}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {isDeleteDialogOpen && (
+        <DeleteThreadDialog
+          open={isDeleteDialogOpen}
+          isReply={isReply}
+          isPending={isDeletePending}
+          errorMessage={errorMessage}
+          onOpenChange={setIsDeleteDialogOpen}
+          onCancel={closeDeleteDialog}
+          onConfirm={() => handleDelete(() => setIsDeleteDialogOpen(false))}
+        />
+      )}
     </>
   );
 };
