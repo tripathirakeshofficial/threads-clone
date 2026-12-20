@@ -1,27 +1,17 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import { toast } from "sonner";
+import { useState } from "react";
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
-  fetchCommunityMembership,
-  joinCommunity,
-  leaveCommunity,
-} from "@/lib/actions/community-membership.actions";
+import { useCommunityMembership } from "@/hooks/useCommunityMembership";
 
-type MembershipStatus = "owner" | "active" | "pending" | "banned" | "none";
+// Lazy-load the confirmation modal so Radix AlertDialog is only fetched if a member clicks Leave
+const LeaveCommunityDialog = dynamic(
+  () => import("@/components/communities/LeaveCommunityDialog"),
+  { ssr: false },
+);
 
 interface CommunityHeaderProps {
   community: {
@@ -40,92 +30,20 @@ interface CommunityHeaderProps {
 }
 
 const CommunityHeader = ({ community }: CommunityHeaderProps) => {
-  const [membershipStatus, setMembershipStatus] =
-    useState<MembershipStatus>("none");
-  const [membershipRole, setMembershipRole] = useState<string | null>(null);
-  const [memberCount, setMemberCount] = useState(community.memberCount);
-
-  const [isLoading, setIsLoading] = useState(true);
-  const [isJoining, setIsJoining] = useState(false);
-  const [isLeaving, setIsLeaving] = useState(false);
   const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false);
 
-  const [membershipError, setMembershipError] = useState(false);
-
-  const loadMembership = useCallback(async () => {
-    setIsLoading(true);
-    setMembershipError(false);
-
-    const result = await fetchCommunityMembership(community.publicId);
-
-    if (!result.success || !result.data) {
-      setMembershipError(true);
-      setIsLoading(false);
-      return;
-    }
-
-    setMembershipStatus(result.data.status as MembershipStatus);
-    setMembershipRole(result.data.role);
-    setIsLoading(false);
-  }, [community.publicId]);
-
-  useEffect(() => {
-    void loadMembership();
-  }, [loadMembership]);
-
-  const handleJoin = async () => {
-    if (isJoining) {
-      return;
-    }
-
-    setIsJoining(true);
-
-    const result = await joinCommunity(community.publicId);
-
-    if (!result.success || !result.data) {
-      toast.error(result.message);
-      setIsJoining(false);
-      return;
-    }
-
-    setMembershipStatus(result.data.status as MembershipStatus);
-    setMembershipRole(result.data.status === "owner" ? "owner" : "member");
-
-    if (result.data.status === "active") {
-      setMemberCount((count) => count + 1);
-    }
-
-    toast.success(result.message);
-    setIsJoining(false);
-  };
-
-  const handleLeave = async () => {
-    if (isLeaving || membershipStatus !== "active") {
-      return;
-    }
-
-    setIsLeaving(true);
-
-    try {
-      const result = await leaveCommunity(community.publicId);
-
-      if (!result.success) {
-        toast.error(result.message);
-        return;
-      }
-
-      setMembershipStatus("none");
-      setMembershipRole(null);
-      setMemberCount((count) => Math.max(0, count - 1));
-      setIsLeaveDialogOpen(false);
-
-      toast.success(result.message);
-    } catch {
-      toast.error("Unable to leave this Community. Please try again.");
-    } finally {
-      setIsLeaving(false);
-    }
-  };
+  const {
+    membershipStatus,
+    membershipRole,
+    memberCount,
+    isLoading,
+    isJoining,
+    isLeaving,
+    membershipError,
+    loadMembership,
+    handleJoin,
+    handleLeave,
+  } = useCommunityMembership(community.publicId, community.memberCount);
 
   const getMembershipLabel = () => {
     if (isLoading) return "Checking membership...";
@@ -141,18 +59,20 @@ const CommunityHeader = ({ community }: CommunityHeaderProps) => {
   };
 
   const canJoin = !isLoading && !membershipError && membershipStatus === "none";
-
   const isUnavailable =
     isLoading || isJoining || membershipError || membershipStatus !== "none";
-
   const canLeave =
     !isLoading && !membershipError && membershipStatus === "active";
-
   const canEdit =
     membershipStatus === "owner" ||
     (membershipStatus === "active" && membershipRole === "admin");
 
-  const canManageRequests = canEdit;
+  const onConfirmLeave = async () => {
+    const left = await handleLeave();
+    if (left) {
+      setIsLeaveDialogOpen(false);
+    }
+  };
 
   return (
     <>
@@ -239,22 +159,22 @@ const CommunityHeader = ({ community }: CommunityHeaderProps) => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {canManageRequests && !membershipError && !isLoading && (
-                <Link
-                  href={`/communities/${community.publicId}/requests`}
-                  className="rounded-full border border-dark-4 bg-dark-3 px-5 py-2.5 text-sm font-semibold text-light-1 transition-colors hover:bg-dark-4"
-                >
-                  Manage Requests
-                </Link>
-              )}
-
               {canEdit && !membershipError && !isLoading && (
-                <Link
-                  href={`/communities/${community.publicId}/edit`}
-                  className="rounded-full border border-dark-4 bg-dark-3 px-5 py-2.5 text-sm font-semibold text-light-1 transition-colors hover:bg-dark-4"
-                >
-                  Edit Community
-                </Link>
+                <>
+                  <Link
+                    href={`/communities/${community.publicId}/requests`}
+                    className="rounded-full border border-dark-4 bg-dark-3 px-5 py-2.5 text-sm font-semibold text-light-1 transition-colors hover:bg-dark-4"
+                  >
+                    Manage Requests
+                  </Link>
+
+                  <Link
+                    href={`/communities/${community.publicId}/edit`}
+                    className="rounded-full border border-dark-4 bg-dark-3 px-5 py-2.5 text-sm font-semibold text-light-1 transition-colors hover:bg-dark-4"
+                  >
+                    Edit Community
+                  </Link>
+                </>
               )}
 
               {canLeave ? (
@@ -269,7 +189,7 @@ const CommunityHeader = ({ community }: CommunityHeaderProps) => {
               ) : (
                 <button
                   type="button"
-                  onClick={handleJoin}
+                  onClick={() => void handleJoin()}
                   disabled={!canJoin || isUnavailable}
                   aria-label={getMembershipLabel()}
                   className={`rounded-full px-5 py-2.5 text-sm font-semibold transition-colors ${
@@ -296,40 +216,15 @@ const CommunityHeader = ({ community }: CommunityHeaderProps) => {
         </div>
       </section>
 
-      <AlertDialog
-        open={isLeaveDialogOpen}
-        onOpenChange={(open) => {
-          if (!isLeaving) {
-            setIsLeaveDialogOpen(open);
-          }
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Leave this Community?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Are you sure you want to leave {community.name}? You will lose
-              access to its private content. You can request to join again if
-              the Community is private.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isLeaving}>Cancel</AlertDialogCancel>
-
-            <AlertDialogAction
-              onClick={(event) => {
-                event.preventDefault();
-                void handleLeave();
-              }}
-              disabled={isLeaving}
-              className="bg-red-600 text-white hover:bg-red-700"
-            >
-              {isLeaving ? "Leaving..." : "Leave Community"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {isLeaveDialogOpen && (
+        <LeaveCommunityDialog
+          communityName={community.name}
+          open={isLeaveDialogOpen}
+          isLeaving={isLeaving}
+          onOpenChange={setIsLeaveDialogOpen}
+          onConfirmLeave={() => void onConfirmLeave()}
+        />
+      )}
     </>
   );
 };
