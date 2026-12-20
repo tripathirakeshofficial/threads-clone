@@ -8,25 +8,21 @@ import {
   joinCommunity as joinCommunityInDatabase,
   leaveCommunity as leaveCommunityInDatabase,
 } from "@/database/actions/community-membership.actions";
-import { getCommunityByPublicId } from "@/database/actions/community.actions";
+import {
+  getCommunityByPublicId,
+  type PopulatedCommunity,
+} from "@/database/actions/community.actions";
 import {
   getAuthenticatedDatabaseUser,
   isValidCommunityId,
 } from "@/lib/actions/community.helpers";
-
-interface CommunityRecord {
-  _id: Types.ObjectId;
-  ownerId: {
-    _id: Types.ObjectId;
-  } | null;
-}
 
 type MembershipContextResult =
   | {
       ok: true;
       normalizedPublicId: string;
       userId: Types.ObjectId;
-      community: CommunityRecord;
+      community: PopulatedCommunity;
     }
   | {
       ok: false;
@@ -75,7 +71,7 @@ const resolveCommunityMembershipContext = async (
     ok: true,
     normalizedPublicId,
     userId: user._id,
-    community: community as unknown as CommunityRecord,
+    community,
   };
 };
 
@@ -103,10 +99,7 @@ export const fetchCommunityMembership = async (publicId: string) => {
       };
     }
 
-    const membership = (await getCommunityMembership(
-      community._id,
-      userId,
-    )) as { status: string; role: string } | null;
+    const membership = await getCommunityMembership(community._id, userId);
 
     if (membership) {
       return {

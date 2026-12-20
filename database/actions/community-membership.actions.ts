@@ -3,8 +3,12 @@ import "server-only";
 import { Types } from "mongoose";
 
 import connectToDatabase from "@/database";
-import CommunityMember from "@/database/models/community-member.model";
-import Community from "@/database/models/community.model";
+import CommunityMember, {
+  type CommunityMemberStatus,
+} from "@/database/models/community-member.model";
+import Community, {
+  type CommunityVisibility,
+} from "@/database/models/community.model";
 
 // Join a public Community or request access to a private Community.
 export const joinCommunity = async (
@@ -13,15 +17,16 @@ export const joinCommunity = async (
 ) => {
   await connectToDatabase();
 
-  const community = (await Community.findOne({
+  const community = await Community.findOne({
     _id: communityId,
     status: "active",
   })
     .select("_id ownerId visibility")
-    .lean()) as unknown as {
-    ownerId: Types.ObjectId;
-    visibility: "public" | "private";
-  } | null;
+    .lean<{
+      _id: Types.ObjectId;
+      ownerId: Types.ObjectId;
+      visibility: CommunityVisibility;
+    } | null>();
 
   if (!community) {
     return { status: "not-found" as const };
@@ -31,12 +36,12 @@ export const joinCommunity = async (
     return { status: "owner" as const };
   }
 
-  const existingMembership = (await CommunityMember.findOne({
+  const existingMembership = await CommunityMember.findOne({
     communityId,
     userId,
-  }).lean()) as unknown as {
-    status: "pending" | "active" | "banned";
-  } | null;
+  })
+    .select("status")
+    .lean<{ status: CommunityMemberStatus } | null>();
 
   if (existingMembership) {
     return {
@@ -70,12 +75,12 @@ export const joinCommunity = async (
       "code" in error &&
       error.code === 11000
     ) {
-      const membership = (await CommunityMember.findOne({
+      const membership = await CommunityMember.findOne({
         communityId,
         userId,
-      }).lean()) as unknown as {
-        status: "pending" | "active" | "banned";
-      } | null;
+      })
+        .select("status")
+        .lean<{ status: CommunityMemberStatus } | null>();
 
       if (membership) {
         return { status: membership.status };
@@ -93,14 +98,12 @@ export const leaveCommunity = async (
 ) => {
   await connectToDatabase();
 
-  const community = (await Community.findOne({
+  const community = await Community.findOne({
     _id: communityId,
     status: "active",
   })
     .select("_id ownerId")
-    .lean()) as unknown as {
-    ownerId: Types.ObjectId;
-  } | null;
+    .lean<{ _id: Types.ObjectId; ownerId: Types.ObjectId } | null>();
 
   if (!community) {
     return { status: "not-found" as const };
@@ -153,7 +156,9 @@ export const getCommunityMembership = async (
 export const getCommunityMemberCount = async (communityId: Types.ObjectId) => {
   await connectToDatabase();
 
-  const [activeMemberCount] = await CommunityMember.aggregate([
+  const [activeMemberCount] = await CommunityMember.aggregate<{
+    total: number;
+  }>([
     {
       $match: {
         communityId,

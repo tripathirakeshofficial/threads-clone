@@ -1,21 +1,12 @@
 "use server";
 
-import { Types } from "mongoose";
-
+import { getCommunityMemberDirectory } from "@/database/actions/community-member-directory.actions";
 import { getActiveCommunityMembership } from "@/database/actions/community-membership.actions";
 import { getCommunityByPublicId } from "@/database/actions/community.actions";
-import { getCommunityMemberDirectory } from "@/database/actions/community-member-directory.actions";
-import { getUserByClerkId } from "@/database/actions/user.actions";
-
-const getAuthenticatedDatabaseUser = async () => {
-  const { userId } = await (await import("@clerk/nextjs/server")).auth();
-
-  if (!userId) {
-    return null;
-  }
-
-  return getUserByClerkId(userId);
-};
+import {
+  getAuthenticatedDatabaseUser,
+  isValidCommunityId,
+} from "@/lib/actions/community.helpers";
 
 // Retrieve Community members after enforcing visibility permissions.
 export const fetchCommunityMemberDirectory = async (
@@ -25,11 +16,7 @@ export const fetchCommunityMemberDirectory = async (
   searchTerm = "",
 ) => {
   try {
-    if (
-      typeof publicId !== "string" ||
-      !publicId.trim() ||
-      publicId.length > 100
-    ) {
+    if (!isValidCommunityId(publicId)) {
       return {
         success: false,
         message: "Invalid Community identifier.",
@@ -71,7 +58,7 @@ export const fetchCommunityMemberDirectory = async (
 
     const community = await getCommunityByPublicId(publicId.trim());
 
-    if (!community) {
+    if (!community || !community.ownerId) {
       return {
         success: false,
         message: "Community not found.",
@@ -79,19 +66,11 @@ export const fetchCommunityMemberDirectory = async (
       };
     }
 
-    const communityRecord = community as unknown as {
-      _id: Types.ObjectId;
-      visibility: "public" | "private";
-      ownerId: { _id: Types.ObjectId } | null;
-    };
+    const isOwner = String(community.ownerId._id) === String(user._id);
 
-    const isOwner =
-      communityRecord.ownerId !== null &&
-      String(communityRecord.ownerId._id) === String(user._id);
-
-    if (communityRecord.visibility === "private" && !isOwner) {
+    if (community.visibility === "private" && !isOwner) {
       const membership = await getActiveCommunityMembership(
-        communityRecord._id,
+        community._id,
         user._id,
       );
 
@@ -105,8 +84,8 @@ export const fetchCommunityMemberDirectory = async (
     }
 
     const directory = await getCommunityMemberDirectory(
-      communityRecord._id,
-      communityRecord.ownerId!._id,
+      community._id,
+      community.ownerId._id,
       page,
       limit,
       searchTerm,

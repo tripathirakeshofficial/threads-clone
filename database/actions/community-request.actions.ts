@@ -3,8 +3,32 @@ import "server-only";
 import { Types } from "mongoose";
 
 import connectToDatabase from "@/database";
-import CommunityMember from "@/database/models/community-member.model";
+import CommunityMember, {
+  type CommunityMemberRole,
+  type CommunityMemberStatus,
+} from "@/database/models/community-member.model";
 import Community from "@/database/models/community.model";
+
+export interface PopulatedCommunityApplicant {
+  _id: Types.ObjectId;
+  name: string;
+  username: string;
+  image: string;
+}
+
+export interface PopulatedPendingCommunityRequest {
+  _id: Types.ObjectId;
+  communityId: Types.ObjectId;
+  userId: PopulatedCommunityApplicant | null;
+  role: CommunityMemberRole;
+  status: CommunityMemberStatus;
+  requestedAt: Date | null;
+  joinedAt: Date | null;
+  reviewedAt: Date | null;
+  reviewedBy: Types.ObjectId | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
 // Retrieve pending membership requests with applicant profile details.
 export const getPendingCommunityRequests = async (
@@ -33,7 +57,7 @@ export const getPendingCommunityRequests = async (
       .sort({ requestedAt: 1, _id: 1 })
       .skip((normalizedPage - 1) * normalizedLimit)
       .limit(normalizedLimit)
-      .lean(),
+      .lean<PopulatedPendingCommunityRequest[]>(),
     CommunityMember.countDocuments(filter),
   ]);
 

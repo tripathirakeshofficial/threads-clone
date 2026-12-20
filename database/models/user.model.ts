@@ -1,4 +1,4 @@
-import mongoose, { Schema, type Document } from "mongoose";
+import mongoose, { Schema, type Document, type Model } from "mongoose";
 
 export interface IUser extends Document {
   clerkId: string;
@@ -53,6 +53,8 @@ const UserSchema = new Schema<IUser>(
 );
 
 // Reuse the existing model during Next.js development hot reloads.
-const User = mongoose.models.User || mongoose.model<IUser>("User", UserSchema);
+const User: Model<IUser> =
+  (mongoose.models.User as Model<IUser>) ||
+  mongoose.model<IUser>("User", UserSchema);
 
 export default User;

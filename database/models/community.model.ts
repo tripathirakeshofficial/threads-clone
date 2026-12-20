@@ -1,4 +1,11 @@
-import { Schema, model, models, Types, type Document } from "mongoose";
+import {
+  Schema,
+  model,
+  models,
+  Types,
+  type Document,
+  type Model,
+} from "mongoose";
 
 export type CommunityVisibility = "public" | "private";
 export type CommunityStatus = "active" | "deleting";
@@ -72,8 +79,10 @@ const CommunitySchema = new Schema<ICommunity>(
 
 CommunitySchema.index({ ownerId: 1 });
 CommunitySchema.index({ visibility: 1, createdAt: -1 });
+CommunitySchema.index({ status: 1, createdAt: -1, _id: -1 });
 
-const Community =
-  models.Community || model<ICommunity>("Community", CommunitySchema);
+const Community: Model<ICommunity> =
+  (models.Community as Model<ICommunity>) ||
+  model<ICommunity>("Community", CommunitySchema);
 
 export default Community;
