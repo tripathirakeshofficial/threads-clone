@@ -1,12 +1,14 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { ChangeEvent, useState } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
+import * as z from "zod";
 
+import CommunityImageField from "@/components/forms/CommunityImageField";
+import CommunityVisibilityField from "@/components/forms/CommunityVisibilityField";
 import { Button } from "@/components/ui/button";
 import {
   Form,
@@ -24,8 +26,6 @@ import {
 } from "@/lib/actions/community.actions";
 import { useUploadThing } from "@/lib/uploadthing";
 import { CommunityValidation } from "@/lib/validations/community";
-
-import * as z from "zod";
 
 type CommunityFormInput = z.input<typeof CommunityValidation>;
 type CommunityFormOutput = z.output<typeof CommunityValidation>;
@@ -45,6 +45,10 @@ const CommunityForm = ({ community }: CommunityFormProps) => {
   const router = useRouter();
   const [files, setFiles] = useState<File[]>([]);
   const [previewImage, setPreviewImage] = useState(community?.image ?? "");
+  // Track raw textarea text separately so pressing Enter isn't stripped mid-typing
+  const [rulesText, setRulesText] = useState(
+    (community?.rules ?? []).join("\n"),
+  );
 
   const isEditMode = Boolean(community);
 
@@ -60,39 +64,11 @@ const CommunityForm = ({ community }: CommunityFormProps) => {
   });
 
   const { startUpload, isUploading } = useUploadThing("media");
+  const isBusy = isUploading || form.formState.isSubmitting;
 
-  const handleImageChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-
-    if (!file) {
-      return;
-    }
-
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please select a valid image.");
-      event.target.value = "";
-      return;
-    }
-
-    if (file.size > 4 * 1024 * 1024) {
-      toast.error("Image size cannot exceed 4MB.");
-      event.target.value = "";
-      return;
-    }
-
+  const handleSelectFile = (file: File, previewUrl: string) => {
     setFiles([file]);
-
-    const reader = new FileReader();
-
-    reader.onload = () => {
-      const result = reader.result;
-
-      if (typeof result === "string") {
-        setPreviewImage(result);
-      }
-    };
-
-    reader.readAsDataURL(file);
+    setPreviewImage(previewUrl);
   };
 
   const handleRemoveImage = () => {
@@ -104,6 +80,10 @@ const CommunityForm = ({ community }: CommunityFormProps) => {
     });
   };
 
+  /**
+   * Uploads any newly selected image before persisting the community payload,
+   * aborting submission cleanly if the upload fails.
+   */
   const onSubmit = async (values: CommunityFormOutput) => {
     try {
       let imageUrl = values.image;
@@ -136,7 +116,6 @@ const CommunityForm = ({ community }: CommunityFormProps) => {
       }
 
       toast.success(result.message);
-
       router.push(`/communities/${result.data.publicId}`);
       router.refresh();
     } catch {
@@ -160,6 +139,7 @@ const CommunityForm = ({ community }: CommunityFormProps) => {
                 <Input
                   placeholder="Enter your Community name"
                   maxLength={50}
+                  disabled={isBusy}
                   {...field}
                 />
               </FormControl>
@@ -179,6 +159,7 @@ const CommunityForm = ({ community }: CommunityFormProps) => {
                   placeholder="Tell people what your Community is about..."
                   maxLength={1000}
                   rows={5}
+                  disabled={isBusy}
                   {...field}
                 />
               </FormControl>
@@ -187,47 +168,12 @@ const CommunityForm = ({ community }: CommunityFormProps) => {
           )}
         />
 
-        <FormItem>
-          <FormLabel className="text-light-1">Community Image</FormLabel>
-
-          <div className="flex flex-col gap-4">
-            {previewImage && (
-              <div className="relative h-28 w-28 overflow-hidden rounded-xl border">
-                <Image
-                  src={previewImage}
-                  alt="Community preview"
-                  fill
-                  sizes="112px"
-                  className="object-cover"
-                  unoptimized={previewImage.startsWith("data:")}
-                />
-              </div>
-            )}
-
-            <Input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={handleImageChange}
-              disabled={isUploading || form.formState.isSubmitting}
-            />
-
-            <p className="text-xs text-muted-foreground">
-              JPG, PNG, or WebP. Maximum file size: 4MB.
-            </p>
-
-            {previewImage && (
-              <Button
-                type="button"
-                variant="outline"
-                className="w-fit"
-                onClick={handleRemoveImage}
-                disabled={isUploading || form.formState.isSubmitting}
-              >
-                Remove image
-              </Button>
-            )}
-          </div>
-        </FormItem>
+        <CommunityImageField
+          previewImage={previewImage}
+          disabled={isBusy}
+          onSelectFile={handleSelectFile}
+          onRemoveImage={handleRemoveImage}
+        />
 
         <FormField
           control={form.control}
@@ -241,12 +187,16 @@ const CommunityForm = ({ community }: CommunityFormProps) => {
                     "Enter one rule per line\nBe respectful\nNo spam"
                   }
                   rows={5}
-                  value={(field.value ?? []).join("\n")}
+                  disabled={isBusy}
+                  value={rulesText}
                   onChange={(event) => {
+                    const nextText = event.target.value;
+                    setRulesText(nextText);
                     field.onChange(
-                      event.target.value
+                      nextText
                         .split("\n")
-                        .filter((rule) => rule.trim().length > 0),
+                        .map((rule) => rule.trim())
+                        .filter(Boolean),
                     );
                   }}
                 />
@@ -263,64 +213,16 @@ const CommunityForm = ({ community }: CommunityFormProps) => {
           control={form.control}
           name="visibility"
           render={({ field }) => (
-            <FormItem>
-              <FormLabel className="text-light-1">
-                Community Visibility
-              </FormLabel>
-
-              <FormControl>
-                <div className="flex flex-col gap-3">
-                  <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-dark-4 p-4 transition-colors hover:bg-dark-3">
-                    <input
-                      type="radio"
-                      name={field.name}
-                      value="public"
-                      checked={field.value === "public"}
-                      onChange={() => field.onChange("public")}
-                      className="mt-1 accent-primary-500"
-                    />
-                    <span className="flex flex-col gap-1">
-                      <span className="block font-medium text-light-1">
-                        Public
-                      </span>
-                      <span className="text-sm text-gray-400">
-                        Anyone signed in can discover and view this Community.
-                      </span>
-                    </span>
-                  </label>
-
-                  <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-dark-4 p-4 transition-colors hover:bg-dark-3">
-                    <input
-                      type="radio"
-                      name={field.name}
-                      value="private"
-                      checked={field.value === "private"}
-                      onChange={() => field.onChange("private")}
-                      className="mt-1 accent-primary-500"
-                    />
-                    <span className="flex flex-col gap-1">
-                      <span className="block font-medium text-light-1">
-                        Private
-                      </span>
-                      <span className="text-sm text-gray-400">
-                        Anyone signed in can discover it, but only active
-                        members can view its content.
-                      </span>
-                    </span>
-                  </label>
-                </div>
-              </FormControl>
-
-              <FormMessage />
-            </FormItem>
+            <CommunityVisibilityField
+              name={field.name}
+              value={field.value}
+              disabled={isBusy}
+              onChange={field.onChange}
+            />
           )}
         />
 
-        <Button
-          type="submit"
-          disabled={form.formState.isSubmitting || isUploading}
-          className="w-full sm:w-fit"
-        >
+        <Button type="submit" disabled={isBusy} className="w-full sm:w-fit">
           {isUploading
             ? "Uploading image..."
             : form.formState.isSubmitting
