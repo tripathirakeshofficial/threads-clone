@@ -1,6 +1,5 @@
 "use server";
 
-import { auth } from "@clerk/nextjs/server";
 import { Types } from "mongoose";
 import { revalidatePath } from "next/cache";
 
@@ -13,18 +12,11 @@ import {
   getCommunityByPublicId,
   updateCommunity as updateCommunityInDatabase,
 } from "@/database/actions/community.actions";
-import { getUserByClerkId } from "@/database/actions/user.actions";
+import {
+  getAuthenticatedDatabaseUser,
+  isValidCommunityId,
+} from "@/lib/actions/community.helpers";
 import { CommunityValidation } from "@/lib/validations/community";
-
-const getAuthenticatedDatabaseUser = async () => {
-  const { userId } = await auth();
-
-  if (!userId) {
-    return null;
-  }
-
-  return getUserByClerkId(userId);
-};
 
 // Create a Community owned by the authenticated database user.
 export const createCommunity = async (data: unknown) => {
@@ -61,7 +53,9 @@ export const createCommunity = async (data: unknown) => {
       message: "Community created successfully.",
       data: JSON.parse(JSON.stringify(community)),
     };
-  } catch {
+  } catch (error) {
+    console.error("Failed to create community:", error);
+
     return {
       success: false,
       message: "Unable to create Community. Please try again.",
@@ -73,11 +67,7 @@ export const createCommunity = async (data: unknown) => {
 // Retrieve a Community by its public identifier, including its member count.
 export const fetchCommunityByPublicId = async (publicId: string) => {
   try {
-    if (
-      typeof publicId !== "string" ||
-      !publicId.trim() ||
-      publicId.length > 100
-    ) {
+    if (!isValidCommunityId(publicId)) {
       return {
         success: false,
         message: "Invalid Community identifier.",
@@ -121,7 +111,9 @@ export const fetchCommunityByPublicId = async (publicId: string) => {
         }),
       ),
     };
-  } catch {
+  } catch (error) {
+    console.error("Failed to fetch community:", error);
+
     return {
       success: false,
       message: "Unable to retrieve Community. Please try again.",
@@ -133,7 +125,7 @@ export const fetchCommunityByPublicId = async (publicId: string) => {
 // Update a Community after verifying the authenticated user's permissions.
 export const updateCommunity = async (publicId: string, data: unknown) => {
   try {
-    if (typeof publicId !== "string" || !publicId.trim()) {
+    if (!isValidCommunityId(publicId)) {
       return {
         success: false,
         message: "Invalid Community identifier.",
@@ -161,7 +153,8 @@ export const updateCommunity = async (publicId: string, data: unknown) => {
       };
     }
 
-    const community = await getCommunityByPublicId(publicId.trim());
+    const normalizedPublicId = publicId.trim();
+    const community = await getCommunityByPublicId(normalizedPublicId);
 
     if (!community) {
       return {
@@ -173,10 +166,13 @@ export const updateCommunity = async (publicId: string, data: unknown) => {
 
     const communityRecord = community as unknown as {
       _id: Types.ObjectId;
-      ownerId: { _id: Types.ObjectId };
+      ownerId: { _id: Types.ObjectId } | null;
     };
 
-    const isOwner = String(communityRecord.ownerId._id) === String(user._id);
+    const isOwner = Boolean(
+      communityRecord.ownerId &&
+      String(communityRecord.ownerId._id) === String(user._id),
+    );
 
     if (!isOwner) {
       const membership = (await getActiveCommunityMembership(
@@ -207,14 +203,17 @@ export const updateCommunity = async (publicId: string, data: unknown) => {
     }
 
     revalidatePath("/communities");
-    revalidatePath(`/communities/${publicId.trim()}`);
+    revalidatePath(`/communities/${normalizedPublicId}`);
+    revalidatePath(`/communities/${normalizedPublicId}/edit`);
 
     return {
       success: true,
       message: "Community updated successfully.",
       data: JSON.parse(JSON.stringify(updatedCommunity)),
     };
-  } catch {
+  } catch (error) {
+    console.error("Failed to update community:", error);
+
     return {
       success: false,
       message: "Unable to update Community. Please try again.",
