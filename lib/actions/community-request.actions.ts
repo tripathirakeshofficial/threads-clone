@@ -16,6 +16,77 @@ import {
   isValidDatabaseUserId,
 } from "@/lib/actions/community.helpers";
 
+const MAX_PAGE = 1000;
+const MAX_LIMIT = 50;
+
+interface CommunityRecord {
+  _id: Types.ObjectId;
+  ownerId: {
+    _id: Types.ObjectId;
+  } | null;
+}
+
+type AuthorizationResult =
+  | {
+      ok: true;
+      normalizedPublicId: string;
+      reviewerId: Types.ObjectId;
+      communityId: Types.ObjectId;
+    }
+  | {
+      ok: false;
+      message: string;
+    };
+
+/**
+ * Validates the community ID, authenticates the caller, and verifies
+ * owner/admin permission to manage membership requests.
+ */
+const authorizeCommunityRequestManager = async (
+  publicId: string,
+  permissionErrorMessage: string,
+): Promise<AuthorizationResult> => {
+  if (!isValidCommunityId(publicId)) {
+    return { ok: false, message: "Invalid Community identifier." };
+  }
+
+  const normalizedPublicId = publicId.trim();
+  const user = await getAuthenticatedDatabaseUser();
+
+  if (!user) {
+    return { ok: false, message: "Unauthorized or user profile not found." };
+  }
+
+  const community = await getCommunityByPublicId(normalizedPublicId);
+
+  if (!community) {
+    return { ok: false, message: "Community not found." };
+  }
+
+  const communityRecord = community as unknown as CommunityRecord;
+  const hasPermission = await canManageCommunityRequests(
+    communityRecord,
+    user._id,
+  );
+
+  if (!hasPermission) {
+    return { ok: false, message: permissionErrorMessage };
+  }
+
+  return {
+    ok: true,
+    normalizedPublicId,
+    reviewerId: user._id,
+    communityId: communityRecord._id,
+  };
+};
+
+const revalidateCommunityRequestPaths = (normalizedPublicId: string) => {
+  revalidatePath("/communities");
+  revalidatePath(`/communities/${normalizedPublicId}`);
+  revalidatePath(`/communities/${normalizedPublicId}/requests`);
+};
+
 // Retrieve pending membership requests for the Community Owner or an active Admin.
 export const fetchPendingCommunityRequests = async (
   publicId: string,
@@ -23,20 +94,13 @@ export const fetchPendingCommunityRequests = async (
   limit = 20,
 ) => {
   try {
-    if (!isValidCommunityId(publicId)) {
-      return {
-        success: false,
-        message: "Invalid Community identifier.",
-        data: null,
-      };
-    }
-
     if (
       !Number.isInteger(page) ||
       page < 1 ||
+      page > MAX_PAGE ||
       !Number.isInteger(limit) ||
       limit < 1 ||
-      limit > 50
+      limit > MAX_LIMIT
     ) {
       return {
         success: false,
@@ -45,48 +109,17 @@ export const fetchPendingCommunityRequests = async (
       };
     }
 
-    const user = await getAuthenticatedDatabaseUser();
-
-    if (!user) {
-      return {
-        success: false,
-        message: "Unauthorized or user profile not found.",
-        data: null,
-      };
-    }
-
-    const community = await getCommunityByPublicId(publicId.trim());
-
-    if (!community) {
-      return {
-        success: false,
-        message: "Community not found.",
-        data: null,
-      };
-    }
-
-    const communityRecord = community as unknown as {
-      _id: Types.ObjectId;
-      ownerId: {
-        _id: Types.ObjectId;
-      } | null;
-    };
-
-    const hasPermission = await canManageCommunityRequests(
-      communityRecord,
-      user._id,
+    const authResult = await authorizeCommunityRequestManager(
+      publicId,
+      "You do not have permission to view membership requests.",
     );
 
-    if (!hasPermission) {
-      return {
-        success: false,
-        message: "You do not have permission to view membership requests.",
-        data: null,
-      };
+    if (!authResult.ok) {
+      return { success: false, message: authResult.message, data: null };
     }
 
     const result = await getPendingCommunityRequests(
-      communityRecord._id,
+      authResult.communityId,
       page,
       limit,
     );
@@ -96,7 +129,9 @@ export const fetchPendingCommunityRequests = async (
       message: "Membership requests retrieved successfully.",
       data: result,
     };
-  } catch {
+  } catch (error) {
+    console.error("Failed to fetch pending community requests:", error);
+
     return {
       success: false,
       message: "Unable to retrieve membership requests. Please try again.",
@@ -111,14 +146,6 @@ export const approveCommunityRequest = async (
   applicantUserId: string,
 ) => {
   try {
-    if (!isValidCommunityId(publicId)) {
-      return {
-        success: false,
-        message: "Invalid Community identifier.",
-        data: null,
-      };
-    }
-
     if (!isValidDatabaseUserId(applicantUserId)) {
       return {
         success: false,
@@ -127,50 +154,19 @@ export const approveCommunityRequest = async (
       };
     }
 
-    const reviewer = await getAuthenticatedDatabaseUser();
-
-    if (!reviewer) {
-      return {
-        success: false,
-        message: "Unauthorized or user profile not found.",
-        data: null,
-      };
-    }
-
-    const community = await getCommunityByPublicId(publicId.trim());
-
-    if (!community) {
-      return {
-        success: false,
-        message: "Community not found.",
-        data: null,
-      };
-    }
-
-    const communityRecord = community as unknown as {
-      _id: Types.ObjectId;
-      ownerId: {
-        _id: Types.ObjectId;
-      } | null;
-    };
-
-    const hasPermission = await canManageCommunityRequests(
-      communityRecord,
-      reviewer._id,
+    const authResult = await authorizeCommunityRequestManager(
+      publicId,
+      "You do not have permission to approve membership requests.",
     );
 
-    if (!hasPermission) {
-      return {
-        success: false,
-        message: "You do not have permission to approve membership requests.",
-        data: null,
-      };
+    if (!authResult.ok) {
+      return { success: false, message: authResult.message, data: null };
     }
 
     const result = await approveCommunityRequestInDatabase(
-      communityRecord._id,
-      new Types.ObjectId(applicantUserId),
-      reviewer._id,
+      authResult.communityId,
+      new Types.ObjectId(applicantUserId.trim()),
+      authResult.reviewerId,
     );
 
     if (result.status !== "approved") {
@@ -179,23 +175,19 @@ export const approveCommunityRequest = async (
           ? "Community is no longer available."
           : "This membership request is no longer pending.";
 
-      return {
-        success: false,
-        message,
-        data: result,
-      };
+      return { success: false, message, data: result };
     }
 
-    revalidatePath("/communities");
-    revalidatePath(`/communities/${publicId.trim()}`);
-    revalidatePath(`/communities/${publicId.trim()}/requests`);
+    revalidateCommunityRequestPaths(authResult.normalizedPublicId);
 
     return {
       success: true,
       message: "Membership request approved successfully.",
       data: result,
     };
-  } catch {
+  } catch (error) {
+    console.error("Failed to approve community request:", error);
+
     return {
       success: false,
       message: "Unable to approve this request. Please try again.",
@@ -210,14 +202,6 @@ export const rejectCommunityRequest = async (
   applicantUserId: string,
 ) => {
   try {
-    if (!isValidCommunityId(publicId)) {
-      return {
-        success: false,
-        message: "Invalid Community identifier.",
-        data: null,
-      };
-    }
-
     if (!isValidDatabaseUserId(applicantUserId)) {
       return {
         success: false,
@@ -226,49 +210,18 @@ export const rejectCommunityRequest = async (
       };
     }
 
-    const reviewer = await getAuthenticatedDatabaseUser();
-
-    if (!reviewer) {
-      return {
-        success: false,
-        message: "Unauthorized or user profile not found.",
-        data: null,
-      };
-    }
-
-    const community = await getCommunityByPublicId(publicId.trim());
-
-    if (!community) {
-      return {
-        success: false,
-        message: "Community not found.",
-        data: null,
-      };
-    }
-
-    const communityRecord = community as unknown as {
-      _id: Types.ObjectId;
-      ownerId: {
-        _id: Types.ObjectId;
-      } | null;
-    };
-
-    const hasPermission = await canManageCommunityRequests(
-      communityRecord,
-      reviewer._id,
+    const authResult = await authorizeCommunityRequestManager(
+      publicId,
+      "You do not have permission to reject membership requests.",
     );
 
-    if (!hasPermission) {
-      return {
-        success: false,
-        message: "You do not have permission to reject membership requests.",
-        data: null,
-      };
+    if (!authResult.ok) {
+      return { success: false, message: authResult.message, data: null };
     }
 
     const result = await rejectCommunityRequestInDatabase(
-      communityRecord._id,
-      new Types.ObjectId(applicantUserId),
+      authResult.communityId,
+      new Types.ObjectId(applicantUserId.trim()),
     );
 
     if (result.status !== "rejected") {
@@ -277,23 +230,19 @@ export const rejectCommunityRequest = async (
           ? "Community is no longer available."
           : "This membership request is no longer pending.";
 
-      return {
-        success: false,
-        message,
-        data: result,
-      };
+      return { success: false, message, data: result };
     }
 
-    revalidatePath("/communities");
-    revalidatePath(`/communities/${publicId.trim()}`);
-    revalidatePath(`/communities/${publicId.trim()}/requests`);
+    revalidateCommunityRequestPaths(authResult.normalizedPublicId);
 
     return {
       success: true,
       message: "Membership request rejected successfully.",
       data: result,
     };
-  } catch {
+  } catch (error) {
+    console.error("Failed to reject community request:", error);
+
     return {
       success: false,
       message: "Unable to reject this request. Please try again.",
