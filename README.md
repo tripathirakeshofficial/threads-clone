@@ -16,6 +16,8 @@ Communities support discovery, creation, editing, public and private visibility,
 
 Thread and profile navigation use public URLs based on usernames and cryptographically generated public IDs. Guests can view public profiles and threads, while authenticated profile owners can create and manage their own threads. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
 
+The repository includes an automated Vitest test suite covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**89 test files, 638 tests** passing, with **99.89% line coverage** and **100% function coverage** across the configured scope).
+
 Development is ongoing, with community threads, media enhancements, feed pagination, and real-time updates planned.
 
 ## Features
@@ -46,6 +48,7 @@ Development is ongoing, with community threads, media enhancements, feed paginat
 - Manage pending join requests for private communities (owner/admin authorization).
 - Searchable, paginated community member directory with owner pinning and role badges.
 - Responsive application layout with navigation, sidebars, and modular custom hooks.
+- Automated unit, route, and component test suite built with Vitest, React Testing Library, and V8 coverage reporting.
 
 ## Thread URL Architecture
 
@@ -83,48 +86,58 @@ Public IDs are generated using Node.js cryptographic random bytes and stored wit
 
 ## Tech Stack
 
-| Technology      | Purpose                                         |
-| --------------- | ----------------------------------------------- |
-| Next.js 16      | React framework, Turbopack, and App Router      |
-| React 19        | UI development                                  |
-| TypeScript      | Static typing                                   |
-| Tailwind CSS v4 | Styling                                         |
-| Clerk           | Authentication                                  |
-| MongoDB Atlas   | Database hosting                                |
-| Mongoose        | MongoDB object modeling                         |
-| UploadThing     | Image uploads (profile avatars & banners)       |
-| Zod             | Input validation                                |
-| React Hook Form | Form management                                 |
+| Technology            | Purpose                                         |
+| --------------------- | ----------------------------------------------- |
+| Next.js 16            | React framework, Turbopack, and App Router      |
+| React 19              | UI development                                  |
+| TypeScript            | Static typing                                   |
+| Tailwind CSS v4       | Styling                                         |
+| Clerk                 | Authentication                                  |
+| MongoDB Atlas         | Database hosting                                |
+| Mongoose              | MongoDB object modeling                         |
+| UploadThing           | Image uploads (profile avatars & banners)       |
+| Zod                   | Input validation                                |
+| React Hook Form       | Form management                                 |
+| Vitest                | Unit, route, and component testing (V8 coverage)|
+| React Testing Library | Component and hook interaction testing          |
 
 ## Project Structure
 
 ```text
 threads-clone/
 ├── app/
+│   ├── (auth)/            # Sign-in, sign-up, and onboarding routes
+│   ├── (public)/          # Public layout and guest profile routes
+│   ├── (root)/            # Authenticated shell, feed, search, threads, and communities
 │   ├── api/
 │   │   ├── uploadthing/   # Image upload endpoints
 │   │   └── users/search/  # Authenticated search API
-│   ├── communities/       # Community discovery, detail, edit, and requests
-│   └── search/            # Search results page
+│   ├── globals.css
+│   └── layout.tsx
 ├── components/
 │   ├── communities/       # Community header, directory, discovery, and dialogs
-│   ├── forms/             # Account profile and community forms
+│   ├── forms/             # Account profile, thread/reply composers, and community forms
 │   ├── search/            # Search autocomplete and results
-│   ├── threads/           # Thread cards and shared thread details
+│   ├── shared/            # Topbar, sidebars, and bottom navigation bar
+│   ├── threads/           # Thread cards, details, and delete dialog
 │   └── ui/                # Shared UI primitives
 ├── constants/             # Shared application constants
 ├── database/
 │   ├── actions/           # Pure database operations and search pipelines
-│   ├── migrations/        # Database migration scripts
-│   └── models/            # Mongoose models
+│   ├── models/            # Mongoose models
+│   └── index.ts           # MongoDB connection helper
 ├── hooks/                 # Client state hooks (search, communities, threads)
 ├── lib/
 │   ├── actions/           # Server actions
 │   ├── search/            # Search ranking and query helpers
 │   ├── utils/             # Shared utilities
-│   └── validations/       # Zod validation schemas
+│   ├── validations/       # Zod validation schemas
+│   ├── uploadthing.ts     # UploadThing client helpers
+│   └── utils.ts           # General helpers
 ├── public/                # Static assets
 ├── proxy.ts               # Next.js 16 Clerk middleware
+├── vitest.config.ts       # Vitest & V8 coverage configuration
+├── vitest.setup.ts        # Shared test environment setup
 ├── AGENTS.md              # Next.js 16 project conventions
 ├── LICENSE
 ├── README.md
@@ -196,12 +209,37 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## Available Scripts
 
-| Command         | Description                  |
-| --------------- | ---------------------------- |
-| `npm run dev`   | Start the development server |
-| `npm run build` | Create a production build    |
-| `npm run start` | Start the production server  |
-| `npm run lint`  | Run ESLint                   |
+| Command                 | Description                             |
+| ----------------------- | --------------------------------------- |
+| `npm run dev`           | Start the development server            |
+| `npm run build`         | Create a production build               |
+| `npm run start`         | Start the production server             |
+| `npm run lint`          | Run ESLint                              |
+| `npm test`              | Run the Vitest test suite once          |
+| `npm run test:watch`    | Run Vitest in watch mode                |
+| `npm run test:coverage` | Run the test suite with V8 coverage     |
+
+## Testing & Coverage
+
+Automated tests run in `jsdom` with Vitest (`v5`), React Testing Library, and `@vitest/coverage-v8`.
+
+```bash
+npm test
+npm run test:coverage
+```
+
+**Configured coverage scope (`vitest.config.ts`):** `app/`, `components/` (excluding `components/ui/`), `constants/`, `database/index.ts`, `database/actions/`, `database/models/`, `hooks/`, `lib/`, and `proxy.ts`.
+
+**Latest test run:**
+
+- **Test files:** 89 passed (89)
+- **Tests:** 638 passed (638)
+- **Statements:** 99.78%
+- **Branches:** 99.45%
+- **Functions:** 100%
+- **Lines:** 99.89%
+
+The remaining uncovered lines are defensive/unreachable runtime guards (such as fallback checks behind Zod validation, disabled buttons, or guaranteed map initialization). Coverage reports are generated in `text`, `html`, and `lcov` formats.
 
 ## Database Design
 
@@ -210,7 +248,7 @@ The application uses five primary MongoDB models:
 - **User:** Stores the application's user profile and Clerk identity reference.
 - **Thread:** Stores standalone threads and replies.
 - **Like:** Stores user-to-thread like relationships.
-- **Community:** Stores community metadata, visibility, rules, banner image, owner reference, and member count.
+- **Community:** Stores community metadata, visibility, rules, banner image, owner reference, and status (member counts are derived from active `CommunityMember` records plus the owner).
 - **CommunityMember:** Stores community memberships, roles (`admin`, `moderator`, `member`), and membership status (`active`, `pending`, `banned`).
 
 ### Thread Relationships
@@ -221,24 +259,11 @@ Each thread contains:
 - `publicId`: Public identifier used in thread URLs.
 - `author`: Reference to the author.
 - `parentId`: Reference to the parent thread, or `null` for a standalone thread.
+- `communityId`: Reference to the associated community, or `null` for global threads.
 - `text`: Thread content.
 - `createdAt` and `updatedAt`: Timestamps.
 
 Replies use `parentId` to reference their parent thread. Deleting a top-level thread atomically removes all descendant replies and associated likes within a MongoDB transaction.
-
-### Public ID Migration
-
-The project includes a migration script:
-
-```text
-database/migrations/backfill-thread-public-ids.ts
-```
-
-This migration backfills public IDs for existing thread records and creates/verifies the unique public ID index.
-
-**Migration status:** Successfully executed against the development database.
-
-The migration is retained in the repository for traceability and future maintenance. It should not run automatically during application startup or development server execution.
 
 ## Development Roadmap
 

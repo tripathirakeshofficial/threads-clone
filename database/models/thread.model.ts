@@ -1,4 +1,4 @@
-import mongoose, { Schema, Types, type Document } from "mongoose";
+import mongoose, { Schema, Types, type Document, type Model } from "mongoose";
 
 export interface IThread extends Document {
   publicId: string;
@@ -56,7 +56,8 @@ ThreadSchema.index({ parentId: 1, createdAt: 1 });
 ThreadSchema.index({ communityId: 1, parentId: 1, createdAt: 1 });
 
 // Reuse the existing model during Next.js development hot reloads.
-const Thread =
-  mongoose.models.Thread || mongoose.model<IThread>("Thread", ThreadSchema);
+const Thread: Model<IThread> =
+  (mongoose.models.Thread as Model<IThread>) ||
+  mongoose.model<IThread>("Thread", ThreadSchema);
 
 export default Thread;

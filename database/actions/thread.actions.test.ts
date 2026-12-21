@@ -1,0 +1,378 @@
+import { Types } from "mongoose";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const {
+  connectToDatabaseMock,
+  startSessionMock,
+  withTransactionMock,
+  endSessionMock,
+  threadCreateMock,
+  threadFindMock,
+  threadFindByIdMock,
+  threadFindOneMock,
+  threadCountDocumentsMock,
+  threadDeleteManyMock,
+  likeDeleteManyMock,
+  sortMock,
+  populateMock,
+  selectMock,
+  sessionMock,
+  leanMock,
+} = vi.hoisted(() => ({
+  connectToDatabaseMock: vi.fn(),
+  startSessionMock: vi.fn(),
+  withTransactionMock: vi.fn(),
+  endSessionMock: vi.fn(),
+  threadCreateMock: vi.fn(),
+  threadFindMock: vi.fn(),
+  threadFindByIdMock: vi.fn(),
+  threadFindOneMock: vi.fn(),
+  threadCountDocumentsMock: vi.fn(),
+  threadDeleteManyMock: vi.fn(),
+  likeDeleteManyMock: vi.fn(),
+  sortMock: vi.fn(),
+  populateMock: vi.fn(),
+  selectMock: vi.fn(),
+  sessionMock: vi.fn(),
+  leanMock: vi.fn(),
+}));
+
+vi.mock("@/database", () => ({
+  default: connectToDatabaseMock,
+}));
+
+vi.mock("@/database/models/thread.model", () => ({
+  default: {
+    create: threadCreateMock,
+    find: threadFindMock,
+    findById: threadFindByIdMock,
+    findOne: threadFindOneMock,
+    countDocuments: threadCountDocumentsMock,
+    deleteMany: threadDeleteManyMock,
+  },
+}));
+
+vi.mock("@/database/models/like.model", () => ({
+  default: {
+    deleteMany: likeDeleteManyMock,
+  },
+}));
+
+import {
+  createThread,
+  deleteThread,
+  getFeedThreads,
+  getThreadById,
+  getThreadByPublicId,
+  getThreadReplies,
+  getUserThreadCount,
+  getUserThreads,
+} from "@/database/actions/thread.actions";
+
+describe("database/actions/thread.actions", () => {
+  const authorId = new Types.ObjectId();
+  const rootId = new Types.ObjectId();
+  const replyId = new Types.ObjectId();
+  const nestedReplyId = new Types.ObjectId();
+
+  const mockSession = {
+    withTransaction: withTransactionMock,
+    endSession: endSessionMock,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+
+    connectToDatabaseMock.mockResolvedValue({
+      startSession: startSessionMock,
+    });
+    startSessionMock.mockResolvedValue(mockSession);
+    withTransactionMock.mockImplementation(
+      async (callback: () => Promise<void>) => callback(),
+    );
+    endSessionMock.mockResolvedValue(undefined);
+
+    threadFindMock.mockReturnValue({
+      sort: sortMock,
+      select: selectMock,
+    });
+    threadFindByIdMock.mockReturnValue({
+      populate: populateMock,
+      select: selectMock,
+    });
+    threadFindOneMock.mockReturnValue({
+      populate: populateMock,
+    });
+
+    sortMock.mockReturnValue({ populate: populateMock });
+    populateMock.mockReturnValue({ lean: leanMock });
+    selectMock.mockReturnValue({ session: sessionMock });
+    sessionMock.mockReturnValue({ lean: leanMock });
+  });
+
+  describe("createThread", () => {
+    it("creates a thread with a generated publicId and default null parentId", async () => {
+      const created = { _id: rootId, text: "Hello world" };
+      threadCreateMock.mockResolvedValue(created);
+
+      const result = await createThread({
+        text: "Hello world",
+        authorId,
+      });
+
+      expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
+      expect(threadCreateMock).toHaveBeenCalledWith({
+        publicId: expect.any(String),
+        text: "Hello world",
+        author: authorId,
+        parentId: null,
+      });
+      expect(result).toEqual(created);
+    });
+
+    it("retries on publicId duplicate-key (11000) errors up to 3 attempts", async () => {
+      const duplicateError = { code: 11000, keyPattern: { publicId: 1 } };
+      const created = { _id: replyId, text: "Reply" };
+
+      threadCreateMock
+        .mockRejectedValueOnce(duplicateError)
+        .mockRejectedValueOnce(duplicateError)
+        .mockResolvedValueOnce(created);
+
+      const result = await createThread({
+        text: "Reply",
+        authorId,
+        parentId: rootId,
+      });
+
+      expect(threadCreateMock).toHaveBeenCalledTimes(3);
+      expect(threadCreateMock).toHaveBeenLastCalledWith({
+        publicId: expect.any(String),
+        text: "Reply",
+        author: authorId,
+        parentId: rootId,
+      });
+      expect(result).toEqual(created);
+    });
+
+    it("throws after exhausting 3 publicId duplicate-key attempts", async () => {
+      const duplicateError = { code: 11000, keyPattern: { publicId: 1 } };
+      threadCreateMock.mockRejectedValue(duplicateError);
+
+      await expect(createThread({ text: "Hello", authorId })).rejects.toEqual(
+        duplicateError,
+      );
+
+      expect(threadCreateMock).toHaveBeenCalledTimes(3);
+    });
+
+    it("throws immediately on non-publicId errors without retrying", async () => {
+      threadCreateMock.mockRejectedValue(new Error("Validation failed"));
+
+      await expect(createThread({ text: "Hello", authorId })).rejects.toThrow(
+        "Validation failed",
+      );
+
+      expect(threadCreateMock).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([null, "boom"])(
+      "throws immediately on non-object error %j without retrying",
+      async (thrownError) => {
+        threadCreateMock.mockRejectedValueOnce(thrownError);
+
+        await expect(createThread({ text: "Hello", authorId })).rejects.toBe(
+          thrownError,
+        );
+
+        expect(threadCreateMock).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("throws immediately on 11000 duplicate-key errors for unrelated fields", async () => {
+      const duplicateError = { code: 11000, keyPattern: { text: 1 } };
+      threadCreateMock.mockRejectedValueOnce(duplicateError);
+
+      await expect(createThread({ text: "Hello", authorId })).rejects.toEqual(
+        duplicateError,
+      );
+
+      expect(threadCreateMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("read queries", () => {
+    it("getFeedThreads retrieves global top-level threads newest first", async () => {
+      const threads = [{ _id: rootId, text: "Feed post" }];
+      leanMock.mockResolvedValue(threads);
+
+      const result = await getFeedThreads();
+
+      expect(threadFindMock).toHaveBeenCalledWith({
+        parentId: null,
+        communityId: null,
+      });
+      expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
+      expect(populateMock).toHaveBeenCalledWith(
+        "author",
+        "name username image",
+      );
+      expect(result).toEqual(threads);
+    });
+
+    it("getUserThreads retrieves a user's top-level threads newest first", async () => {
+      const threads = [{ _id: rootId, text: "User post" }];
+      leanMock.mockResolvedValue(threads);
+
+      const result = await getUserThreads(authorId);
+
+      expect(threadFindMock).toHaveBeenCalledWith({
+        author: authorId,
+        parentId: null,
+      });
+      expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
+      expect(populateMock).toHaveBeenCalledWith(
+        "author",
+        "name username image",
+      );
+      expect(result).toEqual(threads);
+    });
+
+    it("getUserThreadCount counts only top-level threads for the author", async () => {
+      threadCountDocumentsMock.mockResolvedValue(7);
+
+      const result = await getUserThreadCount(authorId);
+
+      expect(threadCountDocumentsMock).toHaveBeenCalledWith({
+        author: authorId,
+        parentId: null,
+      });
+      expect(result).toBe(7);
+    });
+
+    it("getThreadById queries by ID and populates author", async () => {
+      const thread = { _id: rootId, text: "Single thread" };
+      leanMock.mockResolvedValue(thread);
+
+      const result = await getThreadById(rootId.toString());
+
+      expect(threadFindByIdMock).toHaveBeenCalledWith(rootId.toString());
+      expect(populateMock).toHaveBeenCalledWith(
+        "author",
+        "name username image",
+      );
+      expect(result).toEqual(thread);
+    });
+
+    it("getThreadByPublicId queries top-level thread and matches author username", async () => {
+      const thread = { _id: rootId, publicId: "pub_123" };
+      leanMock.mockResolvedValue(thread);
+
+      const result = await getThreadByPublicId("pub_123", "alice");
+
+      expect(threadFindOneMock).toHaveBeenCalledWith({
+        publicId: "pub_123",
+        parentId: null,
+      });
+      expect(populateMock).toHaveBeenCalledWith({
+        path: "author",
+        match: { username: "alice" },
+        select: "name username image",
+      });
+      expect(result).toEqual(thread);
+    });
+
+    it("getThreadReplies retrieves replies in chronological order", async () => {
+      const replies = [{ _id: replyId, text: "First reply" }];
+      leanMock.mockResolvedValue(replies);
+
+      const result = await getThreadReplies(rootId.toString());
+
+      expect(threadFindMock).toHaveBeenCalledWith({
+        parentId: rootId.toString(),
+      });
+      expect(sortMock).toHaveBeenCalledWith({ createdAt: 1 });
+      expect(populateMock).toHaveBeenCalledWith(
+        "author",
+        "name username image",
+      );
+      expect(result).toEqual(replies);
+    });
+  });
+
+  describe("deleteThread", () => {
+    it("returns deletedCount 0 and ends session when target thread is not found", async () => {
+      leanMock.mockResolvedValue(null);
+
+      const result = await deleteThread(rootId);
+
+      expect(startSessionMock).toHaveBeenCalledTimes(1);
+      expect(threadFindByIdMock).toHaveBeenCalledWith(rootId);
+      expect(selectMock).toHaveBeenCalledWith("_id parentId");
+      expect(sessionMock).toHaveBeenCalledWith(mockSession);
+      expect(likeDeleteManyMock).not.toHaveBeenCalled();
+      expect(threadDeleteManyMock).not.toHaveBeenCalled();
+      expect(endSessionMock).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({ deletedCount: 0 });
+    });
+
+    it("deletes only the reply and its likes when target has a parentId", async () => {
+      leanMock.mockResolvedValue({ _id: replyId, parentId: rootId });
+      likeDeleteManyMock.mockResolvedValue({ deletedCount: 2 });
+      threadDeleteManyMock.mockResolvedValue({ deletedCount: 1 });
+
+      const result = await deleteThread(replyId);
+
+      expect(threadFindMock).not.toHaveBeenCalled();
+      expect(likeDeleteManyMock).toHaveBeenCalledWith(
+        { threadId: { $in: [replyId] } },
+        { session: mockSession },
+      );
+      expect(threadDeleteManyMock).toHaveBeenCalledWith(
+        { _id: { $in: [replyId] } },
+        { session: mockSession },
+      );
+      expect(endSessionMock).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({ deletedCount: 1 });
+    });
+
+    it("recursively collects descendant replies and deletes them atomically for a root thread", async () => {
+      leanMock
+        .mockResolvedValueOnce({ _id: rootId, parentId: null })
+        .mockResolvedValueOnce([{ _id: replyId }])
+        .mockResolvedValueOnce([{ _id: nestedReplyId }, { _id: rootId }])
+        .mockResolvedValueOnce([]);
+      likeDeleteManyMock.mockResolvedValue({ deletedCount: 5 });
+      threadDeleteManyMock.mockResolvedValue({ deletedCount: 3 });
+
+      const result = await deleteThread(rootId);
+
+      expect(threadFindMock).toHaveBeenNthCalledWith(1, {
+        parentId: { $in: [rootId] },
+      });
+      expect(threadFindMock).toHaveBeenNthCalledWith(2, {
+        parentId: { $in: [replyId] },
+      });
+      expect(threadFindMock).toHaveBeenNthCalledWith(3, {
+        parentId: { $in: [nestedReplyId] },
+      });
+      expect(likeDeleteManyMock).toHaveBeenCalledWith(
+        { threadId: { $in: [rootId, replyId, nestedReplyId] } },
+        { session: mockSession },
+      );
+      expect(threadDeleteManyMock).toHaveBeenCalledWith(
+        { _id: { $in: [rootId, replyId, nestedReplyId] } },
+        { session: mockSession },
+      );
+      expect(endSessionMock).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({ deletedCount: 3 });
+    });
+
+    it("always ends the session even when the transaction throws", async () => {
+      withTransactionMock.mockRejectedValue(new Error("Transaction aborted"));
+
+      await expect(deleteThread(rootId)).rejects.toThrow("Transaction aborted");
+      expect(endSessionMock).toHaveBeenCalledTimes(1);
+    });
+  });
+});

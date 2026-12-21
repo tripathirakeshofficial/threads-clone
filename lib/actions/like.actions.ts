@@ -4,10 +4,7 @@ import { auth } from "@clerk/nextjs/server";
 import { Types } from "mongoose";
 import { revalidatePath } from "next/cache";
 
-import {
-  createLike,
-  deleteLike,
-} from "@/database/actions/like.actions";
+import { createLike, deleteLike } from "@/database/actions/like.actions";
 import { getThreadById } from "@/database/actions/thread.actions";
 import { getUserByClerkId } from "@/database/actions/user.actions";
 
@@ -27,15 +24,16 @@ async function getLikeContext(threadId: unknown) {
     };
   }
 
-  const user = await getUserByClerkId(userId);
+  const [user, thread] = await Promise.all([
+    getUserByClerkId(userId),
+    getThreadById(threadId),
+  ]);
 
   if (!user) {
     return {
       error: "User profile not found. Please complete onboarding.",
     };
   }
-
-  const thread = await getThreadById(threadId);
 
   if (!thread) {
     return {

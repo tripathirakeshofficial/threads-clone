@@ -6,8 +6,30 @@ import { randomBytes } from "node:crypto";
 import connectToDatabase from "@/database";
 import { getCommunityMemberCounts } from "@/database/actions/community-discovery.actions";
 import Community, {
+  type CommunityStatus,
   type CommunityVisibility,
 } from "@/database/models/community.model";
+
+export interface PopulatedCommunityOwner {
+  _id: Types.ObjectId;
+  name: string;
+  username: string;
+  image: string;
+}
+
+export interface PopulatedCommunity {
+  _id: Types.ObjectId;
+  publicId: string;
+  name: string;
+  description: string;
+  image: string;
+  rules: string[];
+  visibility: CommunityVisibility;
+  ownerId: PopulatedCommunityOwner | null;
+  status: CommunityStatus;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
 const MAX_PUBLIC_ID_ATTEMPTS = 3;
 
@@ -72,7 +94,7 @@ export const getCommunityByPublicId = async (publicId: string) => {
     status: "active",
   })
     .populate("ownerId", "name username image")
-    .lean();
+    .lean<PopulatedCommunity | null>();
 };
 
 export const getCommunityById = async (communityId: Types.ObjectId) => {
@@ -83,7 +105,7 @@ export const getCommunityById = async (communityId: Types.ObjectId) => {
     status: "active",
   })
     .populate("ownerId", "name username image")
-    .lean();
+    .lean<PopulatedCommunity | null>();
 };
 
 export const updateCommunity = async (
@@ -112,7 +134,7 @@ export const updateCommunity = async (
     },
   )
     .populate("ownerId", "name username image")
-    .lean();
+    .lean<PopulatedCommunity | null>();
 };
 
 export const getExploreCommunities = async (
@@ -151,7 +173,7 @@ export const getExploreCommunities = async (
       .populate("ownerId", "name username image")
       .skip((normalizedPage - 1) * normalizedLimit)
       .limit(normalizedLimit)
-      .lean(),
+      .lean<PopulatedCommunity[]>(),
     Community.countDocuments(filter),
   ]);
 

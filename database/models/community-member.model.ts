@@ -1,4 +1,11 @@
-import { model, models, Schema, Types, type Document } from "mongoose";
+import {
+  model,
+  models,
+  Schema,
+  Types,
+  type Document,
+  type Model,
+} from "mongoose";
 
 export type CommunityMemberRole = "admin" | "moderator" | "member";
 export type CommunityMemberStatus = "pending" | "active" | "banned";
@@ -69,8 +76,8 @@ CommunityMemberSchema.index({ userId: 1, status: 1, joinedAt: -1 });
 
 CommunityMemberSchema.index({ communityId: 1, status: 1, joinedAt: -1 });
 
-const CommunityMember =
-  models.CommunityMember ||
+const CommunityMember: Model<ICommunityMember> =
+  (models.CommunityMember as Model<ICommunityMember>) ||
   model<ICommunityMember>("CommunityMember", CommunityMemberSchema);
 
 export default CommunityMember;

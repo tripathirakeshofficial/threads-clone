@@ -1,4 +1,4 @@
-import mongoose, { Schema, Types, type Document } from "mongoose";
+import mongoose, { Schema, Types, type Document, type Model } from "mongoose";
 
 export interface ILike extends Document {
   userId: Types.ObjectId;
@@ -32,6 +32,8 @@ LikeSchema.index({ userId: 1, threadId: 1 }, { unique: true });
 LikeSchema.index({ threadId: 1 });
 
 // Reuse the existing model during Next.js development hot reloads.
-const Like = mongoose.models.Like || mongoose.model<ILike>("Like", LikeSchema);
+const Like: Model<ILike> =
+  (mongoose.models.Like as Model<ILike>) ||
+  mongoose.model<ILike>("Like", LikeSchema);
 
 export default Like;

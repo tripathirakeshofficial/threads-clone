@@ -15,17 +15,6 @@ interface CommunityRequestsPageProps {
   }>;
 }
 
-interface CommunityRequest {
-  _id: string;
-  userId: {
-    _id?: string;
-    name?: string;
-    username?: string;
-    image?: string;
-  } | null;
-  requestedAt: Date | string | null;
-}
-
 const CommunityRequestsPage = async ({
   params,
   searchParams,
@@ -51,13 +40,7 @@ const CommunityRequestsPage = async ({
     notFound();
   }
 
-  const pagination = requestsResult.data as {
-    requests: CommunityRequest[];
-    total: number;
-    page: number;
-    limit: number;
-    totalPages: number;
-  };
+  const pagination = requestsResult.data;
 
   const formatRequestDate = (requestedAt: Date | string | null) => {
     if (!requestedAt) {
@@ -122,7 +105,7 @@ const CommunityRequestsPage = async ({
 
             return (
               <article
-                key={request._id}
+                key={String(request._id)}
                 className="flex flex-col gap-4 rounded-2xl border border-dark-4 bg-dark-2 p-4 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex min-w-0 items-center gap-3">

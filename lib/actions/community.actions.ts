@@ -1,6 +1,5 @@
 "use server";
 
-import { Types } from "mongoose";
 import { revalidatePath } from "next/cache";
 
 import {
@@ -95,11 +94,7 @@ export const fetchCommunityByPublicId = async (publicId: string) => {
       };
     }
 
-    const communityRecord = community as unknown as {
-      _id: Types.ObjectId;
-    };
-
-    const memberCount = await getCommunityMemberCount(communityRecord._id);
+    const memberCount = await getCommunityMemberCount(community._id);
 
     return {
       success: true,
@@ -164,21 +159,15 @@ export const updateCommunity = async (publicId: string, data: unknown) => {
       };
     }
 
-    const communityRecord = community as unknown as {
-      _id: Types.ObjectId;
-      ownerId: { _id: Types.ObjectId } | null;
-    };
-
     const isOwner = Boolean(
-      communityRecord.ownerId &&
-      String(communityRecord.ownerId._id) === String(user._id),
+      community.ownerId && String(community.ownerId._id) === String(user._id),
     );
 
     if (!isOwner) {
-      const membership = (await getActiveCommunityMembership(
-        communityRecord._id,
+      const membership = await getActiveCommunityMembership(
+        community._id,
         user._id,
-      )) as { role: string } | null;
+      );
 
       if (!membership || membership.role !== "admin") {
         return {
@@ -190,7 +179,7 @@ export const updateCommunity = async (publicId: string, data: unknown) => {
     }
 
     const updatedCommunity = await updateCommunityInDatabase(
-      communityRecord._id,
+      community._id,
       validation.data,
     );
 

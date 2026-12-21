@@ -147,7 +147,8 @@ const ThreadCard = ({
             <button
               type="button"
               onClick={handleLike}
-              disabled={isGuest || isLikePending}
+              disabled={isGuest}
+              aria-disabled={isLikePending}
               aria-label={
                 isGuest
                   ? "Sign in to like this thread"

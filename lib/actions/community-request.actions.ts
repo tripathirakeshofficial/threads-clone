@@ -19,13 +19,6 @@ import {
 const MAX_PAGE = 1000;
 const MAX_LIMIT = 50;
 
-interface CommunityRecord {
-  _id: Types.ObjectId;
-  ownerId: {
-    _id: Types.ObjectId;
-  } | null;
-}
-
 type AuthorizationResult =
   | {
       ok: true;
@@ -63,11 +56,7 @@ const authorizeCommunityRequestManager = async (
     return { ok: false, message: "Community not found." };
   }
 
-  const communityRecord = community as unknown as CommunityRecord;
-  const hasPermission = await canManageCommunityRequests(
-    communityRecord,
-    user._id,
-  );
+  const hasPermission = await canManageCommunityRequests(community, user._id);
 
   if (!hasPermission) {
     return { ok: false, message: permissionErrorMessage };
@@ -77,7 +66,7 @@ const authorizeCommunityRequestManager = async (
     ok: true,
     normalizedPublicId,
     reviewerId: user._id,
-    communityId: communityRecord._id,
+    communityId: community._id,
   };
 };
 
