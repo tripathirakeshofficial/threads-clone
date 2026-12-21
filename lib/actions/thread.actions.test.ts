@@ -1,0 +1,340 @@
+import { Types } from "mongoose";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const {
+  authMock,
+  revalidatePathMock,
+  getUserByClerkIdMock,
+  getThreadByIdMock,
+  createThreadInDbMock,
+  deleteThreadInDbMock,
+} = vi.hoisted(() => ({
+  authMock: vi.fn(),
+  revalidatePathMock: vi.fn(),
+  getUserByClerkIdMock: vi.fn(),
+  getThreadByIdMock: vi.fn(),
+  createThreadInDbMock: vi.fn(),
+  deleteThreadInDbMock: vi.fn(),
+}));
+
+vi.mock("@clerk/nextjs/server", () => ({
+  auth: authMock,
+}));
+
+vi.mock("next/cache", () => ({
+  revalidatePath: revalidatePathMock,
+}));
+
+vi.mock("@/database/actions/user.actions", () => ({
+  getUserByClerkId: getUserByClerkIdMock,
+}));
+
+vi.mock("@/database/actions/thread.actions", () => ({
+  getThreadById: getThreadByIdMock,
+  createThread: createThreadInDbMock,
+  deleteThread: deleteThreadInDbMock,
+}));
+
+import { createThread, deleteThread } from "@/lib/actions/thread.actions";
+
+describe("lib/actions/thread.actions", () => {
+  const userId = new Types.ObjectId();
+  const otherUserId = new Types.ObjectId();
+  const threadId = new Types.ObjectId();
+  const parentThreadId = new Types.ObjectId();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  describe("createThread", () => {
+    it("rejects unauthenticated users", async () => {
+      authMock.mockResolvedValue({ userId: null });
+
+      const result = await createThread({ text: "Hello world" });
+
+      expect(result).toEqual({
+        success: false,
+        message: "Unauthorized. Please sign in again.",
+      });
+      expect(getUserByClerkIdMock).not.toHaveBeenCalled();
+    });
+
+    it("rejects invalid thread payloads", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+
+      const result = await createThread({ text: "   " });
+
+      expect(result).toEqual({
+        success: false,
+        message: "Invalid thread information. Please check your text.",
+      });
+      expect(getUserByClerkIdMock).not.toHaveBeenCalled();
+    });
+
+    it("rejects when user profile is not found", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue(null);
+
+      const result = await createThread({ text: "Hello" });
+
+      expect(result).toEqual({
+        success: false,
+        message: "User profile not found. Please complete onboarding.",
+      });
+      expect(createThreadInDbMock).not.toHaveBeenCalled();
+    });
+
+    it("rejects replies when parent thread no longer exists", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getThreadByIdMock.mockResolvedValue(null);
+
+      const result = await createThread({
+        text: "Nice post!",
+        parentId: parentThreadId.toString(),
+      });
+
+      expect(getThreadByIdMock).toHaveBeenCalledWith(parentThreadId.toString());
+      expect(result).toEqual({
+        success: false,
+        message: "The thread you're replying to no longer exists.",
+      });
+      expect(createThreadInDbMock).not.toHaveBeenCalled();
+    });
+
+    it("creates a root thread and revalidates home path only", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      createThreadInDbMock.mockResolvedValue({ _id: threadId });
+
+      const result = await createThread({ text: "  First post  " });
+
+      expect(createThreadInDbMock).toHaveBeenCalledWith({
+        text: "First post",
+        authorId: userId,
+        parentId: null,
+      });
+      expect(revalidatePathMock).toHaveBeenCalledTimes(1);
+      expect(revalidatePathMock).toHaveBeenCalledWith("/");
+      expect(result).toEqual({
+        success: true,
+        message: "Thread created successfully.",
+      });
+    });
+
+    it("creates a reply and revalidates both home and parent thread paths", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getThreadByIdMock.mockResolvedValue({ _id: parentThreadId });
+      createThreadInDbMock.mockResolvedValue({ _id: threadId });
+
+      const result = await createThread({
+        text: "Replying!",
+        parentId: parentThreadId.toString(),
+      });
+
+      expect(createThreadInDbMock).toHaveBeenCalledWith({
+        text: "Replying!",
+        authorId: userId,
+        parentId: parentThreadId,
+      });
+      expect(revalidatePathMock).toHaveBeenCalledWith("/");
+      expect(revalidatePathMock).toHaveBeenCalledWith(
+        `/thread/${parentThreadId.toString()}`,
+      );
+      expect(result).toEqual({
+        success: true,
+        message: "Reply created successfully.",
+      });
+    });
+
+    it("handles unexpected errors gracefully", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockRejectedValue(new Error("DB down"));
+
+      const result = await createThread({ text: "Hello" });
+
+      expect(result).toEqual({
+        success: false,
+        message: "Unable to create your thread. Please try again.",
+      });
+    });
+  });
+
+  describe("deleteThread", () => {
+    it("rejects unauthenticated users and invalid thread IDs", async () => {
+      authMock.mockResolvedValueOnce({ userId: null });
+      expect(await deleteThread(threadId.toString())).toEqual({
+        success: false,
+        message: "Unauthorized. Please sign in again.",
+      });
+
+      authMock.mockResolvedValueOnce({ userId: "clerk_123" });
+      expect(await deleteThread("bad-id")).toEqual({
+        success: false,
+        message: "Invalid thread ID.",
+      });
+
+      authMock.mockResolvedValueOnce({ userId: "clerk_123" });
+      expect(await deleteThread(null)).toEqual({
+        success: false,
+        message: "Invalid thread ID.",
+      });
+    });
+
+    it("rejects when user profile, thread, or ownership check fails", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+
+      getUserByClerkIdMock.mockResolvedValueOnce(null);
+      expect(await deleteThread(threadId.toString())).toEqual({
+        success: false,
+        message: "User profile not found.",
+      });
+
+      getUserByClerkIdMock.mockResolvedValueOnce({ _id: userId });
+      getThreadByIdMock.mockResolvedValueOnce(null);
+      expect(await deleteThread(threadId.toString())).toEqual({
+        success: false,
+        message: "Thread or reply not found.",
+      });
+
+      getUserByClerkIdMock.mockResolvedValueOnce({ _id: userId });
+      getThreadByIdMock.mockResolvedValueOnce({
+        _id: threadId,
+        author: { _id: otherUserId, username: "other" },
+        parentId: null,
+      });
+      expect(await deleteThread(threadId.toString())).toEqual({
+        success: false,
+        message: "You can only delete your own threads and replies.",
+      });
+      expect(deleteThreadInDbMock).not.toHaveBeenCalled();
+    });
+
+    it("returns failure when deletedCount is 0", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getThreadByIdMock.mockResolvedValue({
+        _id: threadId,
+        publicId: "pub_1",
+        author: { _id: userId, username: "alice" },
+        parentId: null,
+      });
+      deleteThreadInDbMock.mockResolvedValue({ deletedCount: 0 });
+
+      const result = await deleteThread(threadId.toString());
+
+      expect(result).toEqual({
+        success: false,
+        message: "Thread or reply not found or already deleted.",
+      });
+      expect(revalidatePathMock).not.toHaveBeenCalled();
+    });
+
+    it("deletes a root thread and revalidates home and thread detail path", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getThreadByIdMock.mockResolvedValue({
+        _id: threadId,
+        publicId: "pub_1",
+        author: { _id: userId, username: "alice" },
+        parentId: null,
+      });
+      deleteThreadInDbMock.mockResolvedValue({ deletedCount: 1 });
+
+      const result = await deleteThread(threadId.toString());
+
+      expect(deleteThreadInDbMock).toHaveBeenCalledWith(threadId);
+      expect(revalidatePathMock).toHaveBeenCalledWith("/");
+      expect(revalidatePathMock).toHaveBeenCalledWith("/@alice/thread/pub_1");
+      expect(result).toEqual({
+        success: true,
+        message: "Thread deleted successfully.",
+      });
+    });
+
+    it("deletes a reply and revalidates home and parent thread detail path", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getThreadByIdMock
+        .mockResolvedValueOnce({
+          _id: threadId,
+          publicId: "reply_1",
+          author: { _id: userId, username: "alice" },
+          parentId: parentThreadId,
+        })
+        .mockResolvedValueOnce({
+          _id: parentThreadId,
+          publicId: "parent_1",
+          author: { _id: otherUserId, username: "bob" },
+        });
+      deleteThreadInDbMock.mockResolvedValue({ deletedCount: 1 });
+
+      const result = await deleteThread(threadId.toString());
+
+      expect(revalidatePathMock).toHaveBeenCalledWith("/");
+      expect(revalidatePathMock).toHaveBeenCalledWith("/@bob/thread/parent_1");
+      expect(result).toEqual({
+        success: true,
+        message: "Reply deleted successfully.",
+      });
+    });
+
+    it("deletes a reply and revalidates only home when parent thread or its author is missing", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      deleteThreadInDbMock.mockResolvedValue({ deletedCount: 1 });
+
+      getThreadByIdMock
+        .mockResolvedValueOnce({
+          _id: threadId,
+          publicId: "reply_1",
+          author: { _id: userId, username: "alice" },
+          parentId: parentThreadId,
+        })
+        .mockResolvedValueOnce(null);
+
+      expect(await deleteThread(threadId.toString())).toEqual({
+        success: true,
+        message: "Reply deleted successfully.",
+      });
+      expect(revalidatePathMock).toHaveBeenCalledTimes(1);
+      expect(revalidatePathMock).toHaveBeenCalledWith("/");
+
+      revalidatePathMock.mockClear();
+
+      getThreadByIdMock
+        .mockResolvedValueOnce({
+          _id: threadId,
+          publicId: "reply_1",
+          author: { _id: userId, username: "alice" },
+          parentId: parentThreadId,
+        })
+        .mockResolvedValueOnce({
+          _id: parentThreadId,
+          publicId: "parent_1",
+          author: null,
+        });
+
+      expect(await deleteThread(threadId.toString())).toEqual({
+        success: true,
+        message: "Reply deleted successfully.",
+      });
+      expect(revalidatePathMock).toHaveBeenCalledTimes(1);
+      expect(revalidatePathMock).toHaveBeenCalledWith("/");
+    });
+
+    it("handles unexpected errors gracefully", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockRejectedValue(new Error("DB error"));
+
+      const result = await deleteThread(threadId.toString());
+
+      expect(result).toEqual({
+        success: false,
+        message: "Unable to delete this thread. Please try again.",
+      });
+    });
+  });
+});

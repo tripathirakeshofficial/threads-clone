@@ -1,0 +1,123 @@
+import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const {
+  authProtectMock,
+  redirectMock,
+  getUserByClerkIdMock,
+  topbarMock,
+  leftSidebarMock,
+  rightSidebarMock,
+  bottombarMock,
+} = vi.hoisted(() => ({
+  authProtectMock: vi.fn(),
+  redirectMock: vi.fn(),
+  getUserByClerkIdMock: vi.fn(),
+  topbarMock: vi.fn(),
+  leftSidebarMock: vi.fn(),
+  rightSidebarMock: vi.fn(),
+  bottombarMock: vi.fn(),
+}));
+
+vi.mock("@clerk/nextjs/server", () => ({
+  auth: {
+    protect: authProtectMock,
+  },
+}));
+
+vi.mock("next/navigation", () => ({
+  redirect: redirectMock,
+}));
+
+vi.mock("@/database/actions/user.actions", () => ({
+  getUserByClerkId: getUserByClerkIdMock,
+}));
+
+vi.mock("@/components/shared/Topbar", () => ({
+  default: topbarMock,
+}));
+
+vi.mock("@/components/shared/LeftSidebar", () => ({
+  default: leftSidebarMock,
+}));
+
+vi.mock("@/components/shared/RightSidebar", () => ({
+  default: rightSidebarMock,
+}));
+
+vi.mock("@/components/shared/Bottombar", () => ({
+  default: bottombarMock,
+}));
+
+import RootGroupLayout from "@/app/(root)/layout";
+
+describe("app/(root)/layout", () => {
+  beforeEach(() => {
+    redirectMock.mockImplementation((url: string) => {
+      throw new Error(`NEXT_REDIRECT:${url}`);
+    });
+    topbarMock.mockImplementation(() => <header data-testid="topbar" />);
+    leftSidebarMock.mockImplementation(
+      ({ profileUrl }: { profileUrl: string }) => (
+        <aside data-testid="left-sidebar" data-profile-url={profileUrl} />
+      ),
+    );
+    rightSidebarMock.mockImplementation(() => (
+      <aside data-testid="right-sidebar" />
+    ));
+    bottombarMock.mockImplementation(
+      ({ profileUrl }: { profileUrl: string }) => (
+        <nav data-testid="bottombar" data-profile-url={profileUrl} />
+      ),
+    );
+  });
+
+  it("propagates auth.protect() rejections without querying the database", async () => {
+    authProtectMock.mockRejectedValueOnce(new Error("UNAUTHENTICATED"));
+
+    await expect(
+      RootGroupLayout({ children: <div>Content</div> }),
+    ).rejects.toThrow("UNAUTHENTICATED");
+    expect(getUserByClerkIdMock).not.toHaveBeenCalled();
+  });
+
+  it("redirects authenticated users without a database profile to /onboarding", async () => {
+    authProtectMock.mockResolvedValueOnce({ userId: "clerk_1" });
+    getUserByClerkIdMock.mockResolvedValueOnce(null);
+
+    await expect(
+      RootGroupLayout({ children: <div>Content</div> }),
+    ).rejects.toThrow("NEXT_REDIRECT:/onboarding");
+    expect(getUserByClerkIdMock).toHaveBeenCalledWith("clerk_1");
+    expect(redirectMock).toHaveBeenCalledWith("/onboarding");
+  });
+
+  it("renders the app shell and passes profileUrl to navigation bars", async () => {
+    authProtectMock.mockResolvedValueOnce({ userId: "clerk_1" });
+    getUserByClerkIdMock.mockResolvedValueOnce({ username: "alice_dev" });
+
+    render(
+      await RootGroupLayout({
+        children: <div data-testid="child-content">Home feed</div>,
+      }),
+    );
+
+    expect(screen.getByTestId("topbar")).toBeInTheDocument();
+    expect(screen.getByTestId("right-sidebar")).toBeInTheDocument();
+    expect(screen.getByTestId("left-sidebar")).toHaveAttribute(
+      "data-profile-url",
+      "/@alice_dev",
+    );
+    expect(screen.getByTestId("bottombar")).toHaveAttribute(
+      "data-profile-url",
+      "/@alice_dev",
+    );
+    expect(screen.getByTestId("child-content")).toHaveTextContent("Home feed");
+    expect(leftSidebarMock.mock.calls[0][0]).toEqual({
+      profileUrl: "/@alice_dev",
+    });
+    expect(bottombarMock.mock.calls[0][0]).toEqual({
+      profileUrl: "/@alice_dev",
+    });
+  });
+});
