@@ -15,8 +15,8 @@ interface UseThreadActionsParams {
 }
 
 /**
- * Manages optimistic like/unlike mutations (with full rollback on failure)
- * and thread/reply deletion with route-aware navigation.
+- Manages optimistic like/unlike mutations (with full rollback on failure)
+- and thread/reply deletion with route-aware navigation.
  */
 export const useThreadActions = ({
   id,
@@ -33,7 +33,7 @@ export const useThreadActions = ({
   const [likeCount, setLikeCount] = useState(initialLikeCount);
   const [isLiked, setIsLiked] = useState(initialIsLiked);
   const [isDeletePending, startDeleteTransition] = useTransition();
-  const [isLikePending, startLikeTransition] = useTransition();
+  const [isLikePending, setIsLikePending] = useState(false);
 
   useEffect(() => {
     setLikeCount(initialLikeCount);
@@ -55,8 +55,9 @@ export const useThreadActions = ({
     // Optimistically update UI before the server action resolves
     setIsLiked(nextIsLiked);
     setLikeCount(Math.max(0, previousLikeCount + (nextIsLiked ? 1 : -1)));
+    setIsLikePending(true);
 
-    startLikeTransition(async () => {
+    void (async () => {
       try {
         const action = nextIsLiked ? likeThread : unlikeThread;
         const result = await action(id);
@@ -75,8 +76,10 @@ export const useThreadActions = ({
         setIsLiked(previousIsLiked);
         setLikeCount(previousLikeCount);
         setErrorMessage("Unable to update the like. Please try again.");
+      } finally {
+        setIsLikePending(false);
       }
-    });
+    })();
   };
 
   const handleDelete = (onSuccess: () => void) => {
