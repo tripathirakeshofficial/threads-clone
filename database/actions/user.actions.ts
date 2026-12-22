@@ -36,6 +36,33 @@ export async function getUserByUsername(username: string) {
   return User.findOne({ username: username.trim().toLowerCase() });
 }
 
+// Return the subset of usernames that exist in the database (normalized lowercase).
+export async function getExistingUsernames(
+  usernames: string[],
+): Promise<string[]> {
+  const normalized = Array.from(
+    new Set(
+      usernames
+        .map((username) => username.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  );
+
+  if (normalized.length === 0) {
+    return [];
+  }
+
+  await connectToDatabase();
+
+  const users = await User.find({ username: { $in: normalized } })
+    .select("username -_id")
+    .lean<{ username: string }[]>();
+
+  const existing = new Set(users.map((user) => user.username));
+
+  return normalized.filter((username) => existing.has(username));
+}
+
 // Create a new application user.
 export async function createUser(userData: CreateUserInput) {
   await connectToDatabase();

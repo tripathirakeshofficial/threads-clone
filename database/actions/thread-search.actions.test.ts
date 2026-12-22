@@ -93,7 +93,7 @@ describe("database/actions/thread-search.actions", () => {
       expect(threadFindMock).not.toHaveBeenCalled();
     });
 
-    it("escapes regex characters, queries top-level threads newest first, and paginates", async () => {
+    it("escapes regex characters, queries global top-level threads newest first, and paginates", async () => {
       leanMock.mockResolvedValue([mockThread]);
       threadCountDocumentsMock.mockResolvedValue(25);
 
@@ -101,6 +101,7 @@ describe("database/actions/thread-search.actions", () => {
 
       const expectedFilter = {
         parentId: null,
+        communityId: null,
         text: { $regex: "C\\+\\+ \\(next\\.js\\)", $options: "i" },
       };
 
@@ -121,6 +122,29 @@ describe("database/actions/thread-search.actions", () => {
         page: 2,
         limit: 10,
         totalPages: 3,
+      });
+    });
+
+    it("queries the indexed hashtags field for #hashtag searches", async () => {
+      leanMock.mockResolvedValue([mockThread]);
+      threadCountDocumentsMock.mockResolvedValue(1);
+
+      const result = await searchThreads("  #NextJS  ", 1, 10);
+
+      const expectedFilter = {
+        parentId: null,
+        communityId: null,
+        hashtags: "nextjs",
+      };
+
+      expect(threadFindMock).toHaveBeenCalledWith(expectedFilter);
+      expect(threadCountDocumentsMock).toHaveBeenCalledWith(expectedFilter);
+      expect(result).toEqual({
+        results: [mockThread],
+        total: 1,
+        page: 1,
+        limit: 10,
+        totalPages: 1,
       });
     });
   });
@@ -156,6 +180,7 @@ describe("database/actions/thread-search.actions", () => {
       expect(pipeline[0]).toEqual({
         $match: {
           parentId: null,
+          communityId: null,
           text: { $regex: "C\\+\\+", $options: "i" },
         },
       });
@@ -211,6 +236,45 @@ describe("database/actions/thread-search.actions", () => {
         page: 2,
         limit: 10,
         totalPages: 2,
+      });
+    });
+
+    it("matches hashtags directly and sorts newest-first without regex relevance stages", async () => {
+      threadAggregateMock.mockResolvedValue([
+        {
+          results: [mockThread],
+          total: [{ count: 1 }],
+        },
+      ]);
+
+      const result = await searchThreadsByRelevance("#React", 1, 10);
+
+      const pipeline = threadAggregateMock.mock.calls[0][0];
+      expect(pipeline[0]).toEqual({
+        $match: {
+          parentId: null,
+          communityId: null,
+          hashtags: "react",
+        },
+      });
+      expect(pipeline[1]).toEqual({
+        $lookup: {
+          from: "users",
+          localField: "author",
+          foreignField: "_id",
+          as: "author",
+        },
+      });
+      expect(pipeline[2]).toEqual({ $unwind: "$author" });
+      expect(pipeline[3].$facet.results[0]).toEqual({
+        $sort: { createdAt: -1, publicId: 1 },
+      });
+      expect(result).toEqual({
+        results: [mockThread],
+        total: 1,
+        page: 1,
+        limit: 10,
+        totalPages: 1,
       });
     });
 

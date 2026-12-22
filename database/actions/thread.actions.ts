@@ -21,6 +21,8 @@ export interface ThreadRecord {
   publicId: string;
   text: string;
   media?: IThreadMedia[];
+  mentions?: string[];
+  hashtags?: string[];
   createdAt: Date;
   updatedAt: Date;
   parentId: Types.ObjectId | null;
@@ -106,6 +108,8 @@ async function collectDescendantThreadIds(
 export async function createThread(data: {
   text: string;
   media?: IThreadMedia[];
+  mentions?: string[];
+  hashtags?: string[];
   authorId: Types.ObjectId;
   parentId?: Types.ObjectId | null;
   communityId?: Types.ObjectId | null;
@@ -119,6 +123,8 @@ export async function createThread(data: {
         publicId: randomBytes(12).toString("base64url"),
         text: data.text,
         media: data.media ?? [],
+        mentions: data.mentions ?? [],
+        hashtags: data.hashtags ?? [],
         author: data.authorId,
         parentId: data.parentId ?? null,
         communityId: data.communityId ?? null,

@@ -2,13 +2,13 @@
 
 A full-stack social media application inspired by Threads, built with Next.js 16, React 19, TypeScript, Tailwind CSS v4, Clerk, and MongoDB.
 
-The project focuses on building a maintainable social platform with authentication, user profiles, text and image threads, replies, social interactions, unified search, and communities.
+The project focuses on building a maintainable social platform with authentication, user profiles, text and image threads, replies, social interactions, unified search, mentions and hashtags, and communities.
 
 **Repository:** [threads-clone](https://github.com/tripathirakeshofficial/threads-clone)
 
 ## Current Status
 
-Authentication, user onboarding, thread creation (text and media), feed rendering, public user profiles, guest profile access, thread details, replies and reply previews, thread and reply deletion with media cleanup, like interactions, unified search, communities, community threads, and member role management are implemented.
+Authentication, user onboarding, thread creation (text and media), feed rendering, public user profiles, guest profile access, thread details, replies and reply previews, thread and reply deletion with media cleanup, like interactions, unified search, mentions and hashtags, communities, community threads, and member role management are implemented.
 
 Search supports people, usernames, and threads through a dedicated search page and autocomplete. Results include relevance-based ranking for the combined Top view, category-specific filtering, pagination, and validated server-side search requests.
 
@@ -16,9 +16,9 @@ Communities support discovery, creation, editing, public and private visibility,
 
 Thread and profile navigation use public URLs based on usernames and cryptographically generated public IDs. Guests can view public profiles and threads, while authenticated profile owners and active community members can create and manage threads. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
 
-The repository includes an automated Vitest test suite covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**89 test files, 676 tests** passing, with **99.8% line coverage** and **100% function coverage** across the configured scope).
+The repository includes an automated Vitest test suite covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**95 test files, 726 tests** passing, with **99.79% line coverage** and **100% function coverage** across the configured scope).
 
-Development is ongoing, with mentions, hashtags, feed pagination, and real-time updates planned.
+Development is ongoing, with right-sidebar discovery widgets, feed pagination, and real-time updates planned.
 
 ## Features
 
@@ -31,6 +31,8 @@ Development is ongoing, with mentions, hashtags, feed pagination, and real-time 
 - Display profile information, top-level threads, and thread counts.
 - Show the thread composer only to the profile owner (and to active members inside communities).
 - Create text and image threads (maximum 500 characters, UploadThing media attachments) and view the chronological home feed.
+- Server-side `@mention` verification and normalized `#hashtag` extraction with clickable `/@username` and `/search?q=%23tag&tab=threads` links.
+- Debounced `@mention` and `#hashtag` autocomplete with keyboard navigation, auto-scroll, `Enter` to submit, and `Shift+Enter` for newlines.
 - Open individual threads using public URLs (`/@username/thread/:publicId`).
 - Reply to existing threads, display replies in chronological order, and show reply counts with newest-reply previews ("View all X replies") on feed cards.
 - Delete your own threads and replies (or moderate community posts as an owner, admin, or moderator) with lazy-loaded confirmation dialogs.
@@ -112,6 +114,7 @@ threads-clone/
 │   ├── (root)/            # Authenticated shell, feed, search, threads, and communities
 │   ├── api/
 │   │   ├── uploadthing/   # Image upload endpoints
+│   │   ├── hashtags/search/ # Authenticated hashtag autocomplete API
 │   │   └── users/search/  # Authenticated search API
 │   ├── globals.css
 │   └── layout.tsx
@@ -233,12 +236,12 @@ npm run test:coverage
 
 **Latest test run:**
 
-- **Test files:** 89 passed (89)
-- **Tests:** 676 passed (676)
+- **Test files:** 95 passed (95)
+- **Tests:** 726 passed (726)
 - **Statements:** 99.67%
-- **Branches:** 97.80%
+- **Branches:** 97.76%
 - **Functions:** 100%
-- **Lines:** 99.80%
+- **Lines:** 99.79%
 
 The remaining uncovered lines are defensive/unreachable runtime guards (such as fallback checks behind Zod validation, disabled buttons, or guaranteed map initialization). Coverage reports are generated in `text`, `html`, and `lcov` formats.
 
@@ -247,7 +250,7 @@ The remaining uncovered lines are defensive/unreachable runtime guards (such as 
 The application uses five primary MongoDB models:
 
 - **User:** Stores the application's user profile and Clerk identity reference.
-- **Thread:** Stores standalone threads, community threads, replies, and optional UploadThing media metadata (`url`, `key`).
+- **Thread:** Stores standalone threads, community threads, replies, extracted mentions and hashtags arrays (with multikey indexes), and optional UploadThing media metadata (`url`, `key`).
 - **Like:** Stores user-to-thread like relationships.
 - **Community:** Stores community metadata, visibility, rules, banner image, owner reference, and status (member counts are derived from active `CommunityMember` records plus the owner).
 - **CommunityMember:** Stores community memberships, roles (`admin`, `moderator`, `member`), and membership status (`active`, `pending`, `banned`).
@@ -262,6 +265,8 @@ Each thread contains:
 - `parentId`: Reference to the parent thread, or `null` for a standalone thread.
 - `communityId`: Reference to the associated community, or `null` for global threads.
 - `text`: Thread content.
+- `mentions`: Verified lowercase usernames referenced in the post.
+- `hashtags`: Normalized lowercase hashtags (without `#`) extracted from the post.
 - `media`: Array of uploaded image attachments (`{ url, key }`).
 - `createdAt` and `updatedAt`: Timestamps.
 

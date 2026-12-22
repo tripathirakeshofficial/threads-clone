@@ -5,14 +5,21 @@ import { Types } from "mongoose";
 import { revalidatePath } from "next/cache";
 import { UTApi } from "uploadthing/server";
 
-import { getCommunityById } from "@/database/actions/community.actions";
 import { getCommunityMembership } from "@/database/actions/community-membership.actions";
+import { getCommunityById } from "@/database/actions/community.actions";
 import {
   createThread as createThreadInDatabase,
   deleteThread as deleteThreadInDatabase,
   getThreadById,
 } from "@/database/actions/thread.actions";
-import { getUserByClerkId } from "@/database/actions/user.actions";
+import {
+  getExistingUsernames,
+  getUserByClerkId,
+} from "@/database/actions/user.actions";
+import {
+  extractHashtags,
+  extractMentions,
+} from "@/lib/utils/thread-text.utils";
 import { ThreadValidation } from "@/lib/validations/thread";
 
 // Create a thread or reply using the authenticated user's MongoDB ID.
@@ -101,9 +108,18 @@ export async function createThread(values: unknown) {
       communityPublicId = community.publicId;
     }
 
+    const candidateMentions = extractMentions(text);
+    const hashtags = extractHashtags(text);
+    const mentions =
+      candidateMentions.length > 0
+        ? await getExistingUsernames(candidateMentions)
+        : [];
+
     await createThreadInDatabase({
       text,
       media,
+      mentions,
+      hashtags,
       authorId: user._id,
       parentId: parentId ? new Types.ObjectId(parentId) : null,
       communityId: effectiveCommunityId,

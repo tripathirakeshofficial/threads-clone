@@ -324,4 +324,30 @@ describe("components/threads/ThreadCard", () => {
     expect(likeButton).toBeEnabled();
     expect(likeButton).toHaveAttribute("aria-disabled", "true");
   });
+
+  it("renders verified @mentions and #hashtags as links while keeping unverified mentions linked only to the thread", () => {
+    render(
+      <ThreadCard
+        {...baseProps}
+        text="Hi @bob and @ghost_user #NextJS"
+        mentions={["bob"]}
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: "@bob" })).toHaveAttribute(
+      "href",
+      "/@bob",
+    );
+    expect(screen.getByRole("link", { name: "#NextJS" })).toHaveAttribute(
+      "href",
+      "/search?q=%23nextjs&tab=threads",
+    );
+    expect(
+      screen.queryByRole("link", { name: "@ghost_user" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/and @ghost_user/)).toHaveAttribute(
+      "href",
+      "/@alice/thread/pub_123",
+    );
+  });
 });

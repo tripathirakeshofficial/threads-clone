@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { refreshMock, toastSuccessMock, toastErrorMock, createThreadMock } =
   vi.hoisted(() => ({
@@ -19,6 +19,18 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({
     refresh: refreshMock,
   }),
+}));
+
+vi.mock("next/image", () => ({
+  default: ({
+    src,
+    alt,
+    ...props
+  }: {
+    src: string;
+    alt: string;
+    [key: string]: unknown;
+  }) => <img src={src} alt={alt} {...props} />,
 }));
 
 vi.mock("sonner", () => ({
@@ -37,6 +49,11 @@ import ReplyComposer from "@/components/forms/ReplyComposer";
 describe("components/forms/ReplyComposer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it("renders textarea, character counter, and disabled Reply button initially", () => {
@@ -111,6 +128,62 @@ describe("components/forms/ReplyComposer", () => {
     expect(screen.getByRole("button", { name: "Reply" })).toBeDisabled();
     expect(toastErrorMock).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("submits on Enter and allows Shift+Enter without submitting", async () => {
+    createThreadMock.mockResolvedValue({ success: true });
+
+    render(<ReplyComposer threadId="thread_123" />);
+
+    const textarea = screen.getByPlaceholderText("Write a reply...");
+    fireEvent.change(textarea, { target: { value: "Quick reply" } });
+
+    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true });
+    expect(createThreadMock).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+
+    await waitFor(() => {
+      expect(createThreadMock).toHaveBeenCalledWith({
+        text: "Quick reply",
+        parentId: "thread_123",
+      });
+    });
+  });
+
+  it("does not submit on Enter while hashtag autocomplete is loading and inserts on Enter when loaded", async () => {
+    vi.useFakeTimers();
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        hashtags: [{ tag: "nextjs", count: 4 }],
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ReplyComposer threadId="thread_123" />);
+
+    const textarea = screen.getByPlaceholderText(
+      "Write a reply...",
+    ) as HTMLTextAreaElement;
+
+    fireEvent.change(textarea, {
+      target: { value: "Check #nex", selectionStart: 10 },
+    });
+
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(createThreadMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(textarea).toHaveValue("Check #nextjs ");
+    expect(createThreadMock).not.toHaveBeenCalled();
   });
 
   it("shows the action error message, error toast, and preserves input on failure", async () => {

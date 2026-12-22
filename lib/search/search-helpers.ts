@@ -35,6 +35,13 @@ interface RankedResult {
 }
 
 const VALID_TABS: SearchTab[] = ["top", "people", "usernames", "threads"];
+const HASHTAG_QUERY_PATTERN = /^#([a-zA-Z0-9_]{1,50})$/;
+
+export const parseHashtagSearchTerm = (searchTerm: string): string | null => {
+  const match = searchTerm.trim().match(HASHTAG_QUERY_PATTERN);
+
+  return match ? match[1].toLowerCase() : null;
+};
 
 const parsePageNumber = (value: string | null): number | null => {
   if (value === null) {
@@ -69,15 +76,16 @@ export const parseSearchParams = (
   searchParams: URLSearchParams,
 ): ParsedSearchParams => {
   const searchTerm = searchParams.get("q")?.trim() ?? "";
+  const isHashtagQuery = parseHashtagSearchTerm(searchTerm) !== null;
 
-  if (searchTerm.length < MIN_SEARCH_LENGTH) {
+  if (!isHashtagQuery && searchTerm.length < MIN_SEARCH_LENGTH) {
     return {
       ok: false,
       error: "Search query must contain at least 3 characters.",
     };
   }
 
-  if (searchTerm.length > MAX_SEARCH_LENGTH) {
+  if (!isHashtagQuery && searchTerm.length > MAX_SEARCH_LENGTH) {
     return {
       ok: false,
       error: "Search query must not exceed 50 characters.",

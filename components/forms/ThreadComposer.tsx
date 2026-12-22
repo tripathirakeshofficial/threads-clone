@@ -8,11 +8,14 @@ import {
   useState,
   type ChangeEvent,
   type ComponentProps,
+  type KeyboardEvent,
 } from "react";
 import { toast } from "sonner";
 
+import MentionAutocompleteDropdown from "@/components/forms/MentionAutocompleteDropdown";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { useMentionAutocomplete } from "@/hooks/useMentionAutocomplete";
 import { createThread } from "@/lib/actions/thread.actions";
 import { useUploadThing } from "@/lib/uploadthing";
 import { MAX_THREAD_IMAGES } from "@/lib/validations/thread";
@@ -32,7 +35,9 @@ const ThreadComposer = ({
   placeholder = "What's happening?",
 }: ThreadComposerProps) => {
   const router = useRouter();
+  const formRef = useRef<HTMLFormElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const [text, setText] = useState("");
   const [selectedImages, setSelectedImages] = useState<SelectedImage[]>([]);
@@ -40,6 +45,12 @@ const ThreadComposer = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const { startUpload } = useUploadThing("threadMedia");
+  const mention = useMentionAutocomplete({
+    text,
+    onChange: setText,
+    textareaRef,
+    disabled: isSubmitting,
+  });
 
   // Clean up object URLs on unmount to avoid memory leaks.
   useEffect(() => {
@@ -96,6 +107,27 @@ const ThreadComposer = ({
 
   const canSubmit = text.trim().length > 0 || selectedImages.length > 0;
   const isAtImageLimit = selectedImages.length >= MAX_THREAD_IMAGES;
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    mention.handleKeyDown(event);
+
+    if (event.defaultPrevented || event.nativeEvent.isComposing) {
+      return;
+    }
+
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+
+      // Avoid submitting while @mention suggestions are still loading.
+      if (mention.isOpen && mention.isLoading) {
+        return;
+      }
+
+      if (!isSubmitting && canSubmit) {
+        formRef.current?.requestSubmit();
+      }
+    }
+  };
 
   const onSubmit: NonNullable<ComponentProps<"form">["onSubmit"]> = async (
     event,
@@ -158,17 +190,37 @@ const ThreadComposer = ({
   };
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-3">
+    <form ref={formRef} onSubmit={onSubmit} className="flex flex-col gap-3">
       <div className="relative">
         <Textarea
+          ref={textareaRef}
           className="account-form_input min-h-28 resize-none rounded-xl pr-12 pb-10"
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={mention.handleTextChange}
+          onKeyDown={handleKeyDown}
+          onSelect={mention.handleSelect}
+          onBlur={mention.handleBlur}
+          aria-autocomplete="list"
+          aria-controls={mention.isOpen ? mention.listboxId : undefined}
+          aria-activedescendant={mention.activeDescendantId}
           placeholder={placeholder}
           maxLength={500}
           rows={3}
           disabled={isSubmitting}
         />
+
+        {mention.isOpen && (
+          <MentionAutocompleteDropdown
+            id={mention.listboxId}
+            query={mention.query}
+            suggestions={mention.suggestions}
+            activeIndex={mention.activeIndex}
+            isLoading={mention.isLoading}
+            error={mention.error}
+            onSelect={mention.selectSuggestion}
+            onActiveIndexChange={mention.setActiveIndex}
+          />
+        )}
 
         <button
           type="button"

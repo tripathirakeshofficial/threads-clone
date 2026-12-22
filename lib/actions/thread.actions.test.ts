@@ -5,6 +5,7 @@ const {
   authMock,
   revalidatePathMock,
   getUserByClerkIdMock,
+  getExistingUsernamesMock,
   getThreadByIdMock,
   createThreadInDbMock,
   deleteThreadInDbMock,
@@ -15,6 +16,7 @@ const {
   authMock: vi.fn(),
   revalidatePathMock: vi.fn(),
   getUserByClerkIdMock: vi.fn(),
+  getExistingUsernamesMock: vi.fn(),
   getThreadByIdMock: vi.fn(),
   createThreadInDbMock: vi.fn(),
   deleteThreadInDbMock: vi.fn(),
@@ -33,6 +35,7 @@ vi.mock("next/cache", () => ({
 
 vi.mock("@/database/actions/user.actions", () => ({
   getUserByClerkId: getUserByClerkIdMock,
+  getExistingUsernames: getExistingUsernamesMock,
 }));
 
 vi.mock("@/database/actions/thread.actions", () => ({
@@ -65,6 +68,7 @@ describe("lib/actions/thread.actions", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    getExistingUsernamesMock.mockResolvedValue([]);
   });
 
   describe("createThread", () => {
@@ -130,15 +134,47 @@ describe("lib/actions/thread.actions", () => {
 
       const result = await createThread({ text: "  First post  " });
 
+      expect(getExistingUsernamesMock).not.toHaveBeenCalled();
       expect(createThreadInDbMock).toHaveBeenCalledWith({
         text: "First post",
         media: [],
+        mentions: [],
+        hashtags: [],
         authorId: userId,
         parentId: null,
         communityId: null,
       });
       expect(revalidatePathMock).toHaveBeenCalledTimes(1);
       expect(revalidatePathMock).toHaveBeenCalledWith("/");
+      expect(result).toEqual({
+        success: true,
+        message: "Thread created successfully.",
+      });
+    });
+
+    it("verifies candidate mentions against existing users and persists normalized hashtags", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getExistingUsernamesMock.mockResolvedValue(["alice"]);
+      createThreadInDbMock.mockResolvedValue({ _id: threadId });
+
+      const result = await createThread({
+        text: "Shoutout @Alice and @ghost_user for #NextJS #nextjs",
+      });
+
+      expect(getExistingUsernamesMock).toHaveBeenCalledWith([
+        "alice",
+        "ghost_user",
+      ]);
+      expect(createThreadInDbMock).toHaveBeenCalledWith({
+        text: "Shoutout @Alice and @ghost_user for #NextJS #nextjs",
+        media: [],
+        mentions: ["alice"],
+        hashtags: ["nextjs"],
+        authorId: userId,
+        parentId: null,
+        communityId: null,
+      });
       expect(result).toEqual({
         success: true,
         message: "Thread created successfully.",
@@ -159,6 +195,8 @@ describe("lib/actions/thread.actions", () => {
       expect(createThreadInDbMock).toHaveBeenCalledWith({
         text: "Replying!",
         media: [],
+        mentions: [],
+        hashtags: [],
         authorId: userId,
         parentId: parentThreadId,
         communityId: null,
@@ -220,6 +258,8 @@ describe("lib/actions/thread.actions", () => {
       expect(createThreadInDbMock).toHaveBeenCalledWith({
         text: "Community post",
         media: [],
+        mentions: [],
+        hashtags: [],
         authorId: userId,
         parentId: null,
         communityId,

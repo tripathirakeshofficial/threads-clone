@@ -117,7 +117,7 @@ describe("database/actions/thread.actions", () => {
   });
 
   describe("createThread", () => {
-    it("creates a thread with a generated publicId and default null parentId", async () => {
+    it("creates a thread with a generated publicId and default empty arrays", async () => {
       const created = { _id: rootId, text: "Hello world" };
       threadCreateMock.mockResolvedValue(created);
 
@@ -131,11 +131,36 @@ describe("database/actions/thread.actions", () => {
         publicId: expect.any(String),
         text: "Hello world",
         media: [],
+        mentions: [],
+        hashtags: [],
         author: authorId,
         parentId: null,
         communityId: null,
       });
       expect(result).toEqual(created);
+    });
+
+    it("persists provided mentions and hashtags", async () => {
+      const created = { _id: rootId, text: "Hey @alice #nextjs" };
+      threadCreateMock.mockResolvedValue(created);
+
+      await createThread({
+        text: "Hey @alice #nextjs",
+        mentions: ["alice"],
+        hashtags: ["nextjs"],
+        authorId,
+      });
+
+      expect(threadCreateMock).toHaveBeenCalledWith({
+        publicId: expect.any(String),
+        text: "Hey @alice #nextjs",
+        media: [],
+        mentions: ["alice"],
+        hashtags: ["nextjs"],
+        author: authorId,
+        parentId: null,
+        communityId: null,
+      });
     });
 
     it("retries on publicId duplicate-key (11000) errors up to 3 attempts", async () => {
@@ -158,6 +183,8 @@ describe("database/actions/thread.actions", () => {
         publicId: expect.any(String),
         text: "Reply",
         media: [],
+        mentions: [],
+        hashtags: [],
         author: authorId,
         parentId: rootId,
         communityId: null,
