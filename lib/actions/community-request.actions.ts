@@ -9,6 +9,7 @@ import {
   rejectCommunityRequest as rejectCommunityRequestInDatabase,
 } from "@/database/actions/community-request.actions";
 import { getCommunityByPublicId } from "@/database/actions/community.actions";
+import type { CommunityMemberRole } from "@/database/models/community-member.model";
 import {
   canManageCommunityRequests,
   getAuthenticatedDatabaseUser,
@@ -18,6 +19,16 @@ import {
 
 const MAX_PAGE = 1000;
 const MAX_LIMIT = 50;
+
+const ASSIGNABLE_ROLES: readonly CommunityMemberRole[] = [
+  "admin",
+  "moderator",
+  "member",
+];
+
+const isAssignableRole = (role: unknown): role is CommunityMemberRole =>
+  typeof role === "string" &&
+  ASSIGNABLE_ROLES.includes(role as CommunityMemberRole);
 
 type AuthorizationResult =
   | {
@@ -32,8 +43,8 @@ type AuthorizationResult =
     };
 
 /**
- * Validates the community ID, authenticates the caller, and verifies
- * owner/admin permission to manage membership requests.
+- Validates the community ID, authenticates the caller, and verifies
+- owner/admin permission to manage membership requests.
  */
 const authorizeCommunityRequestManager = async (
   publicId: string,
@@ -129,16 +140,25 @@ export const fetchPendingCommunityRequests = async (
   }
 };
 
-// Approve a pending membership request.
+// Approve a pending membership request with an optional role (defaults to "member").
 export const approveCommunityRequest = async (
   publicId: string,
   applicantUserId: string,
+  role: unknown = "member",
 ) => {
   try {
     if (!isValidDatabaseUserId(applicantUserId)) {
       return {
         success: false,
         message: "Invalid applicant identifier.",
+        data: null,
+      };
+    }
+
+    if (!isAssignableRole(role)) {
+      return {
+        success: false,
+        message: "Invalid member role.",
         data: null,
       };
     }
@@ -156,6 +176,7 @@ export const approveCommunityRequest = async (
       authResult.communityId,
       new Types.ObjectId(applicantUserId.trim()),
       authResult.reviewerId,
+      role,
     );
 
     if (result.status !== "approved") {

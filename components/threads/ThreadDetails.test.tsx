@@ -9,6 +9,8 @@ const {
   getUserByClerkIdMock,
   getThreadByPublicIdMock,
   getThreadRepliesMock,
+  getCommunityByIdMock,
+  getActiveCommunityMembershipMock,
   buildThreadCardDataMock,
 } = vi.hoisted(() => ({
   currentUserMock: vi.fn(),
@@ -21,6 +23,8 @@ const {
   getUserByClerkIdMock: vi.fn(),
   getThreadByPublicIdMock: vi.fn(),
   getThreadRepliesMock: vi.fn(),
+  getCommunityByIdMock: vi.fn(),
+  getActiveCommunityMembershipMock: vi.fn(),
   buildThreadCardDataMock: vi.fn(),
 }));
 
@@ -42,6 +46,14 @@ vi.mock("@/database/actions/thread.actions", () => ({
   getThreadReplies: getThreadRepliesMock,
 }));
 
+vi.mock("@/database/actions/community.actions", () => ({
+  getCommunityById: getCommunityByIdMock,
+}));
+
+vi.mock("@/database/actions/community-membership.actions", () => ({
+  getActiveCommunityMembership: getActiveCommunityMembershipMock,
+}));
+
 vi.mock("@/lib/utils/thread.utils", () => ({
   buildThreadCardData: buildThreadCardDataMock,
 }));
@@ -51,12 +63,18 @@ vi.mock("@/components/threads/ThreadCard", () => ({
     id,
     text,
     isReply,
+    canDelete,
   }: {
     id: string;
     text: string;
     isReply: boolean;
+    canDelete?: boolean;
   }) => (
-    <div data-testid={isReply ? "reply-card" : "root-card"} data-id={id}>
+    <div
+      data-testid={isReply ? "reply-card" : "root-card"}
+      data-id={id}
+      data-can-delete={String(Boolean(canDelete))}
+    >
       {text}
     </div>
   ),
@@ -73,6 +91,8 @@ import ThreadDetails from "@/components/threads/ThreadDetails";
 describe("components/threads/ThreadDetails", () => {
   const validPublicId = "AbCdEfGh12345678";
   const userId = new Types.ObjectId();
+  const ownerId = new Types.ObjectId();
+  const communityId = new Types.ObjectId();
   const threadId = new Types.ObjectId();
   const replyId = new Types.ObjectId();
 
@@ -146,6 +166,118 @@ describe("components/threads/ThreadDetails", () => {
     await expect(
       ThreadDetails({ username: "Alice", publicId: validPublicId }),
     ).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("calls notFound when a community thread references a missing community", async () => {
+    getThreadByPublicIdMock.mockResolvedValueOnce({
+      ...mockThread,
+      communityId,
+    });
+    getCommunityByIdMock.mockResolvedValueOnce(null);
+
+    await expect(
+      ThreadDetails({ username: "Alice", publicId: validPublicId }),
+    ).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("renders private community lock card for non-members", async () => {
+    getThreadByPublicIdMock.mockResolvedValueOnce({
+      ...mockThread,
+      communityId,
+    });
+    getCommunityByIdMock.mockResolvedValueOnce({
+      _id: communityId,
+      publicId: "secret-club",
+      name: "Secret Club",
+      visibility: "private",
+      ownerId: { _id: ownerId },
+    });
+    getActiveCommunityMembershipMock.mockResolvedValueOnce(null);
+
+    const ui = await ThreadDetails({
+      username: "Alice",
+      publicId: validPublicId,
+    });
+    render(ui);
+
+    expect(screen.getByText("Private Community Thread")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Secret Club" })).toHaveAttribute(
+      "href",
+      "/communities/secret-club",
+    );
+    expect(getThreadRepliesMock).not.toHaveBeenCalled();
+  });
+
+  it("renders join prompt for non-members on a public community thread", async () => {
+    getThreadByPublicIdMock.mockResolvedValueOnce({
+      ...mockThread,
+      communityId,
+    });
+    getCommunityByIdMock.mockResolvedValueOnce({
+      _id: communityId,
+      publicId: "ts-devs",
+      name: "TypeScript Devs",
+      visibility: "public",
+      ownerId: { _id: ownerId },
+    });
+    getActiveCommunityMembershipMock.mockResolvedValueOnce(null);
+    buildThreadCardDataMock.mockResolvedValueOnce([
+      {
+        id: threadId.toString(),
+        publicId: validPublicId,
+        isReply: false,
+        text: "Root thread text",
+      },
+    ]);
+
+    const ui = await ThreadDetails({
+      username: "Alice",
+      publicId: validPublicId,
+    });
+    render(ui);
+
+    expect(screen.queryByTestId("reply-composer")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "TypeScript Devs" }),
+    ).toHaveAttribute("href", "/communities/ts-devs");
+  });
+
+  it("enables moderation and reply composer for an active community moderator", async () => {
+    getThreadByPublicIdMock.mockResolvedValueOnce({
+      ...mockThread,
+      communityId,
+    });
+    getCommunityByIdMock.mockResolvedValueOnce({
+      _id: communityId,
+      publicId: "ts-devs",
+      name: "TypeScript Devs",
+      visibility: "private",
+      ownerId: { _id: ownerId },
+    });
+    getActiveCommunityMembershipMock.mockResolvedValueOnce({
+      status: "active",
+      role: "moderator",
+    });
+    buildThreadCardDataMock.mockResolvedValueOnce([
+      {
+        id: threadId.toString(),
+        publicId: validPublicId,
+        isReply: false,
+        text: "Root thread text",
+      },
+    ]);
+
+    const ui = await ThreadDetails({
+      username: "Alice",
+      publicId: validPublicId,
+    });
+    render(ui);
+
+    expect(screen.getByTestId("root-card")).toHaveAttribute(
+      "data-can-delete",
+      "true",
+    );
+    expect(screen.getByTestId("reply-composer")).toBeInTheDocument();
   });
 
   it("renders the original thread, reply composer, and empty state when there are no replies", async () => {
@@ -222,4 +354,3 @@ describe("components/threads/ThreadDetails", () => {
     expect(screen.getByTestId("reply-card")).toHaveTextContent("First reply");
   });
 });
-

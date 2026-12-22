@@ -4,15 +4,27 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   notFoundMock,
   fetchCommunityByPublicIdMock,
+  getAuthenticatedDatabaseUserMock,
+  getActiveCommunityMembershipMock,
+  getCommunityThreadsMock,
+  buildThreadCardDataMock,
   communityHeaderMock,
   communityMemberDirectoryMock,
   communityTabsMock,
+  threadComposerMock,
+  threadCardMock,
 } = vi.hoisted(() => ({
   notFoundMock: vi.fn(),
   fetchCommunityByPublicIdMock: vi.fn(),
+  getAuthenticatedDatabaseUserMock: vi.fn(),
+  getActiveCommunityMembershipMock: vi.fn(),
+  getCommunityThreadsMock: vi.fn(),
+  buildThreadCardDataMock: vi.fn(),
   communityHeaderMock: vi.fn(),
   communityMemberDirectoryMock: vi.fn(),
   communityTabsMock: vi.fn(),
+  threadComposerMock: vi.fn(),
+  threadCardMock: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -21,6 +33,22 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/lib/actions/community.actions", () => ({
   fetchCommunityByPublicId: fetchCommunityByPublicIdMock,
+}));
+
+vi.mock("@/lib/actions/community.helpers", () => ({
+  getAuthenticatedDatabaseUser: getAuthenticatedDatabaseUserMock,
+}));
+
+vi.mock("@/database/actions/community-membership.actions", () => ({
+  getActiveCommunityMembership: getActiveCommunityMembershipMock,
+}));
+
+vi.mock("@/database/actions/thread.actions", () => ({
+  getCommunityThreads: getCommunityThreadsMock,
+}));
+
+vi.mock("@/lib/utils/thread.utils", () => ({
+  buildThreadCardData: buildThreadCardDataMock,
 }));
 
 vi.mock("@/components/communities/CommunityHeader", () => ({
@@ -35,9 +63,18 @@ vi.mock("@/components/communities/CommunityTabs", () => ({
   default: communityTabsMock,
 }));
 
+vi.mock("@/components/forms/ThreadComposer", () => ({
+  default: threadComposerMock,
+}));
+
+vi.mock("@/components/threads/ThreadCard", () => ({
+  default: threadCardMock,
+}));
+
 import CommunityDetailPage from "@/app/(root)/communities/[publicId]/page";
 
 const baseCommunity = {
+  _id: "507f1f77bcf86cd799439011",
   publicId: "comm_123",
   name: "TypeScript Devs",
   description: "A place for TypeScript discussions.",
@@ -46,6 +83,7 @@ const baseCommunity = {
   visibility: "public" as const,
   memberCount: 42,
   ownerId: {
+    _id: "507f1f77bcf86cd799439012",
     name: "Alice Doe",
     username: "alice_dev",
     image: "https://img.clerk.com/alice.png",
@@ -54,9 +92,15 @@ const baseCommunity = {
 
 describe("app/(root)/communities/[publicId]/page", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
+
     notFoundMock.mockImplementation(() => {
       throw new Error("NEXT_NOT_FOUND");
     });
+    getAuthenticatedDatabaseUserMock.mockResolvedValue(null);
+    getActiveCommunityMembershipMock.mockResolvedValue(null);
+    getCommunityThreadsMock.mockResolvedValue([]);
+    buildThreadCardDataMock.mockResolvedValue([]);
     communityHeaderMock.mockImplementation(
       ({ community }: { community: { publicId: string; name: string } }) => (
         <header
@@ -76,6 +120,18 @@ describe("app/(root)/communities/[publicId]/page", () => {
           data-testid="community-member-directory"
           data-public-id={publicId}
         />
+      ),
+    );
+    threadComposerMock.mockImplementation(
+      ({ communityId }: { communityId?: string }) => (
+        <div data-testid="thread-composer" data-community-id={communityId} />
+      ),
+    );
+    threadCardMock.mockImplementation(
+      ({ id, text }: { id: string; text?: string }) => (
+        <article data-testid="thread-card" data-id={id}>
+          {text}
+        </article>
       ),
     );
   });
@@ -129,6 +185,79 @@ describe("app/(root)/communities/[publicId]/page", () => {
     expect(
       screen.queryByRole("heading", { name: "About this Community" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("renders private community gate for non-members on the threads tab", async () => {
+    fetchCommunityByPublicIdMock.mockResolvedValueOnce({
+      success: true,
+      data: { ...baseCommunity, visibility: "private" as const },
+    });
+
+    render(
+      await CommunityDetailPage({
+        params: Promise.resolve({ publicId: "comm_123" }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+
+    expect(screen.getByText("Private Community")).toBeInTheDocument();
+    expect(screen.queryByTestId("thread-composer")).not.toBeInTheDocument();
+  });
+
+  it("renders composer and community threads with moderation flag for an active moderator", async () => {
+    const memberId = "507f1f77bcf86cd799439099";
+    const threadCards = [{ id: "t1", text: "Community thread" }];
+
+    fetchCommunityByPublicIdMock.mockResolvedValueOnce({
+      success: true,
+      data: { ...baseCommunity, visibility: "private" as const },
+    });
+    getAuthenticatedDatabaseUserMock.mockResolvedValueOnce({ _id: memberId });
+    getActiveCommunityMembershipMock.mockResolvedValueOnce({
+      status: "active",
+      role: "moderator",
+    });
+    getCommunityThreadsMock.mockResolvedValueOnce([{ _id: "t1" }]);
+    buildThreadCardDataMock.mockResolvedValueOnce(threadCards);
+
+    render(
+      await CommunityDetailPage({
+        params: Promise.resolve({ publicId: "comm_123" }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+
+    expect(screen.getByTestId("thread-composer")).toHaveAttribute(
+      "data-community-id",
+      baseCommunity._id,
+    );
+    expect(screen.getByTestId("thread-card")).toHaveTextContent(
+      "Community thread",
+    );
+    expect(threadCardMock.mock.calls[0][0]).toMatchObject({
+      id: "t1",
+      canDelete: true,
+    });
+  });
+
+  it("renders composer for the community owner without querying membership", async () => {
+    fetchCommunityByPublicIdMock.mockResolvedValueOnce({
+      success: true,
+      data: { ...baseCommunity, visibility: "private" as const },
+    });
+    getAuthenticatedDatabaseUserMock.mockResolvedValueOnce({
+      _id: baseCommunity.ownerId._id,
+    });
+
+    render(
+      await CommunityDetailPage({
+        params: Promise.resolve({ publicId: "comm_123" }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+
+    expect(getActiveCommunityMembershipMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("thread-composer")).toBeInTheDocument();
   });
 
   it("renders CommunityMemberDirectory when tab is members", async () => {

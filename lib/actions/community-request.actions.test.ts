@@ -170,14 +170,25 @@ describe("lib/actions/community-request.actions", () => {
   });
 
   describe("approveCommunityRequest", () => {
-    it("rejects invalid applicant IDs before checking auth", async () => {
-      const result = await approveCommunityRequest("ts-devs", "not-an-id");
-
-      expect(result).toEqual({
+    it("rejects invalid applicant IDs and invalid roles before checking auth", async () => {
+      expect(await approveCommunityRequest("ts-devs", "not-an-id")).toEqual({
         success: false,
         message: "Invalid applicant identifier.",
         data: null,
       });
+
+      expect(
+        await approveCommunityRequest(
+          "ts-devs",
+          applicantId.toString(),
+          "owner",
+        ),
+      ).toEqual({
+        success: false,
+        message: "Invalid member role.",
+        data: null,
+      });
+
       expect(getAuthenticatedDatabaseUserMock).not.toHaveBeenCalled();
     });
 
@@ -233,7 +244,7 @@ describe("lib/actions/community-request.actions", () => {
       expect(revalidatePathMock).not.toHaveBeenCalled();
     });
 
-    it("approves the request and revalidates all community request paths", async () => {
+    it("approves the request with default member role and revalidates all community request paths", async () => {
       getAuthenticatedDatabaseUserMock.mockResolvedValue({ _id: reviewerId });
       getCommunityByPublicIdMock.mockResolvedValue(mockCommunity);
       canManageCommunityRequestsMock.mockResolvedValue(true);
@@ -248,6 +259,7 @@ describe("lib/actions/community-request.actions", () => {
         communityId,
         applicantId,
         reviewerId,
+        "member",
       );
       expect(revalidatePathMock).toHaveBeenCalledWith("/communities");
       expect(revalidatePathMock).toHaveBeenCalledWith("/communities/ts-devs");
@@ -259,6 +271,27 @@ describe("lib/actions/community-request.actions", () => {
         message: "Membership request approved successfully.",
         data: { status: "approved" },
       });
+    });
+
+    it("approves the request with an explicit admin role", async () => {
+      getAuthenticatedDatabaseUserMock.mockResolvedValue({ _id: reviewerId });
+      getCommunityByPublicIdMock.mockResolvedValue(mockCommunity);
+      canManageCommunityRequestsMock.mockResolvedValue(true);
+      approveCommunityRequestInDbMock.mockResolvedValue({ status: "approved" });
+
+      const result = await approveCommunityRequest(
+        "ts-devs",
+        applicantId.toString(),
+        "admin",
+      );
+
+      expect(approveCommunityRequestInDbMock).toHaveBeenCalledWith(
+        communityId,
+        applicantId,
+        reviewerId,
+        "admin",
+      );
+      expect(result.success).toBe(true);
     });
 
     it("handles unexpected errors gracefully", async () => {

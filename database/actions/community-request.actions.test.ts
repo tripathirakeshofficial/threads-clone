@@ -172,7 +172,7 @@ describe("database/actions/community-request.actions", () => {
       expect(result).toEqual({ status: "not-pending" });
     });
 
-    it("approves the pending request and records reviewer metadata", async () => {
+    it("approves the pending request with default member role and records reviewer metadata", async () => {
       communityLeanMock.mockResolvedValue({ _id: communityId });
       memberUpdateOneMock.mockResolvedValue({ modifiedCount: 1 });
 
@@ -186,6 +186,33 @@ describe("database/actions/community-request.actions", () => {
         { communityId, userId, status: "pending" },
         {
           $set: {
+            role: "member",
+            status: "active",
+            joinedAt: expect.any(Date),
+            reviewedAt: expect.any(Date),
+            reviewedBy: reviewerId,
+          },
+        },
+      );
+      expect(result).toEqual({ status: "approved" });
+    });
+
+    it("approves the pending request with an explicit role", async () => {
+      communityLeanMock.mockResolvedValue({ _id: communityId });
+      memberUpdateOneMock.mockResolvedValue({ modifiedCount: 1 });
+
+      const result = await approveCommunityRequest(
+        communityId,
+        userId,
+        reviewerId,
+        "moderator",
+      );
+
+      expect(memberUpdateOneMock).toHaveBeenCalledWith(
+        { communityId, userId, status: "pending" },
+        {
+          $set: {
+            role: "moderator",
             status: "active",
             joinedAt: expect.any(Date),
             reviewedAt: expect.any(Date),

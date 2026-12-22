@@ -12,6 +12,7 @@ const {
   threadFindOneMock,
   threadCountDocumentsMock,
   threadDeleteManyMock,
+  threadAggregateMock,
   likeDeleteManyMock,
   sortMock,
   populateMock,
@@ -29,6 +30,7 @@ const {
   threadFindOneMock: vi.fn(),
   threadCountDocumentsMock: vi.fn(),
   threadDeleteManyMock: vi.fn(),
+  threadAggregateMock: vi.fn(),
   likeDeleteManyMock: vi.fn(),
   sortMock: vi.fn(),
   populateMock: vi.fn(),
@@ -49,6 +51,7 @@ vi.mock("@/database/models/thread.model", () => ({
     findOne: threadFindOneMock,
     countDocuments: threadCountDocumentsMock,
     deleteMany: threadDeleteManyMock,
+    aggregate: threadAggregateMock,
   },
 }));
 
@@ -61,7 +64,9 @@ vi.mock("@/database/models/like.model", () => ({
 import {
   createThread,
   deleteThread,
+  getCommunityThreads,
   getFeedThreads,
+  getReplySummaries,
   getThreadById,
   getThreadByPublicId,
   getThreadReplies,
@@ -94,6 +99,7 @@ describe("database/actions/thread.actions", () => {
 
     threadFindMock.mockReturnValue({
       sort: sortMock,
+      populate: populateMock,
       select: selectMock,
     });
     threadFindByIdMock.mockReturnValue({
@@ -127,6 +133,7 @@ describe("database/actions/thread.actions", () => {
         media: [],
         author: authorId,
         parentId: null,
+        communityId: null,
       });
       expect(result).toEqual(created);
     });
@@ -153,6 +160,7 @@ describe("database/actions/thread.actions", () => {
         media: [],
         author: authorId,
         parentId: rootId,
+        communityId: null,
       });
       expect(result).toEqual(created);
     });
@@ -213,6 +221,25 @@ describe("database/actions/thread.actions", () => {
       expect(threadFindMock).toHaveBeenCalledWith({
         parentId: null,
         communityId: null,
+      });
+      expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
+      expect(populateMock).toHaveBeenCalledWith(
+        "author",
+        "name username image",
+      );
+      expect(result).toEqual(threads);
+    });
+
+    it("getCommunityThreads retrieves top-level community threads newest first", async () => {
+      const communityId = new Types.ObjectId();
+      const threads = [{ _id: rootId, text: "Community post", communityId }];
+      leanMock.mockResolvedValue(threads);
+
+      const result = await getCommunityThreads(communityId);
+
+      expect(threadFindMock).toHaveBeenCalledWith({
+        communityId,
+        parentId: null,
       });
       expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
       expect(populateMock).toHaveBeenCalledWith(
@@ -299,6 +326,85 @@ describe("database/actions/thread.actions", () => {
         "name username image",
       );
       expect(result).toEqual(replies);
+    });
+  });
+
+  describe("getReplySummaries", () => {
+    it("returns an empty object without querying when parentIds is empty", async () => {
+      const result = await getReplySummaries([]);
+
+      expect(connectToDatabaseMock).not.toHaveBeenCalled();
+      expect(threadAggregateMock).not.toHaveBeenCalled();
+      expect(result).toEqual({});
+    });
+
+    it("returns an empty object when no replies exist for the given parents", async () => {
+      threadAggregateMock.mockResolvedValue([]);
+
+      const result = await getReplySummaries([rootId]);
+
+      expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
+      expect(threadAggregateMock).toHaveBeenCalledTimes(1);
+      expect(threadFindMock).not.toHaveBeenCalled();
+      expect(result).toEqual({});
+    });
+
+    it("maps reply counts and latest reply previews including missing authors", async () => {
+      const secondRootId = new Types.ObjectId();
+      const secondReplyId = new Types.ObjectId();
+
+      threadAggregateMock.mockResolvedValue([
+        { _id: rootId, count: 3, latestReplyId: replyId },
+        { _id: secondRootId, count: 1, latestReplyId: secondReplyId },
+      ]);
+      leanMock.mockResolvedValue([
+        {
+          _id: replyId,
+          text: "Newest reply",
+          media: [{ url: "https://utfs.io/f/img.png", key: "img" }],
+          author: {
+            _id: authorId,
+            name: "Alice",
+            username: "alice",
+            image: "https://img.clerk.com/alice.png",
+          },
+        },
+        {
+          _id: secondReplyId,
+          text: "Orphan reply",
+          media: [],
+          author: null,
+        },
+      ]);
+
+      const result = await getReplySummaries([rootId, secondRootId]);
+
+      expect(threadFindMock).toHaveBeenCalledWith({
+        _id: { $in: [replyId, secondReplyId] },
+      });
+      expect(populateMock).toHaveBeenCalledWith(
+        "author",
+        "name username image",
+      );
+      expect(result).toEqual({
+        [rootId.toString()]: {
+          replyCount: 3,
+          latestReply: {
+            id: replyId.toString(),
+            text: "Newest reply",
+            hasMedia: true,
+            author: {
+              name: "Alice",
+              username: "alice",
+              image: "https://img.clerk.com/alice.png",
+            },
+          },
+        },
+        [secondRootId.toString()]: {
+          replyCount: 1,
+          latestReply: null,
+        },
+      });
     });
   });
 

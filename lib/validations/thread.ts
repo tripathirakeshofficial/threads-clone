@@ -7,7 +7,7 @@ export const ThreadMediaSchema = z.object({
   key: z.string().trim().min(1, "Media key is required"),
 });
 
-// Validate text, optional media (up to 5 images), and optional parent reference.
+// Validate text, optional media (up to 5 images), and optional parent/community references.
 export const ThreadValidation = z
   .object({
     text: z
@@ -27,6 +27,12 @@ export const ThreadValidation = z
     parentId: z
       .string()
       .regex(/^[a-f\d]{24}$/i, "Invalid parent thread ID")
+      .nullable()
+      .optional(),
+
+    communityId: z
+      .string()
+      .regex(/^[a-f\d]{24}$/i, "Invalid community ID")
       .nullable()
       .optional(),
   })

@@ -24,12 +24,29 @@ export interface ThreadRecord {
   createdAt: Date;
   updatedAt: Date;
   parentId: Types.ObjectId | null;
+  communityId?: Types.ObjectId | null;
   author: {
     _id: Types.ObjectId;
     name: string;
     username: string;
     image: string;
   } | null;
+}
+
+export interface LatestReplyPreview {
+  id: string;
+  text: string;
+  hasMedia: boolean;
+  author: {
+    name: string;
+    username: string;
+    image: string;
+  };
+}
+
+export interface ReplySummary {
+  replyCount: number;
+  latestReply: LatestReplyPreview | null;
 }
 
 // Identify duplicate-key errors specifically affecting the public ID.
@@ -91,6 +108,7 @@ export async function createThread(data: {
   media?: IThreadMedia[];
   authorId: Types.ObjectId;
   parentId?: Types.ObjectId | null;
+  communityId?: Types.ObjectId | null;
 }) {
   await connectToDatabase();
 
@@ -103,6 +121,7 @@ export async function createThread(data: {
         media: data.media ?? [],
         author: data.authorId,
         parentId: data.parentId ?? null,
+        communityId: data.communityId ?? null,
       });
     } catch (error) {
       if (
@@ -122,6 +141,21 @@ export async function getFeedThreads(): Promise<ThreadRecord[]> {
   return Thread.find({
     parentId: null,
     communityId: null,
+  })
+    .sort({ createdAt: -1 })
+    .populate("author", "name username image")
+    .lean<ThreadRecord[]>();
+}
+
+// Retrieve top-level threads belonging to a specific community, newest first.
+export async function getCommunityThreads(
+  communityId: Types.ObjectId,
+): Promise<ThreadRecord[]> {
+  await connectToDatabase();
+
+  return Thread.find({
+    communityId,
+    parentId: null,
   })
     .sort({ createdAt: -1 })
     .populate("author", "name username image")
@@ -195,6 +229,74 @@ export async function getThreadReplies(
     .sort({ createdAt: 1 })
     .populate("author", "name username image")
     .lean<ThreadRecord[]>();
+}
+
+// Batch-fetch reply counts and newest reply preview for a set of root thread IDs.
+export async function getReplySummaries(
+  parentIds: Types.ObjectId[],
+): Promise<Record<string, ReplySummary>> {
+  if (parentIds.length === 0) {
+    return {};
+  }
+
+  await connectToDatabase();
+
+  const grouped = await Thread.aggregate<{
+    _id: Types.ObjectId;
+    count: number;
+    latestReplyId: Types.ObjectId;
+  }>([
+    { $match: { parentId: { $in: parentIds } } },
+    { $sort: { createdAt: -1 } },
+    {
+      $group: {
+        _id: "$parentId",
+        count: { $sum: 1 },
+        latestReplyId: { $first: "$_id" },
+      },
+    },
+  ]);
+
+  if (grouped.length === 0) {
+    return {};
+  }
+
+  const latestReplyIds = grouped.map((item) => item.latestReplyId);
+
+  const latestReplies = await Thread.find({
+    _id: { $in: latestReplyIds },
+  })
+    .populate("author", "name username image")
+    .lean<ThreadRecord[]>();
+
+  const latestReplyMap = new Map(
+    latestReplies.map((reply) => [String(reply._id), reply]),
+  );
+
+  const summaries: Record<string, ReplySummary> = {};
+
+  for (const item of grouped) {
+    const reply = latestReplyMap.get(String(item.latestReplyId));
+
+    summaries[String(item._id)] = {
+      replyCount: item.count,
+      latestReply:
+        reply && reply.author
+          ? {
+              id: String(reply._id),
+              text: reply.text,
+              hasMedia: Boolean(reply.media && reply.media.length > 0),
+              author: {
+                name: reply.author.name,
+                username: reply.author.username,
+                image: reply.author.image,
+              },
+            }
+          : null,
+    };
+  }
+
+  return summaries;
 }
 
 // Delete a thread and all its descendant replies, or delete one reply only.

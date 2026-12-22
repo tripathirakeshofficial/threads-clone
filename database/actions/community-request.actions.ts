@@ -70,11 +70,12 @@ export const getPendingCommunityRequests = async (
   };
 };
 
-// Approve a pending membership request.
+// Approve a pending membership request and assign the selected role.
 export const approveCommunityRequest = async (
   communityId: Types.ObjectId,
   userId: Types.ObjectId,
   reviewerId: Types.ObjectId,
+  role: CommunityMemberRole = "member",
 ) => {
   await connectToDatabase();
 
@@ -99,6 +100,7 @@ export const approveCommunityRequest = async (
     },
     {
       $set: {
+        role,
         status: "active",
         joinedAt: reviewedAt,
         reviewedAt,

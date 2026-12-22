@@ -8,6 +8,8 @@ const {
   getUserByClerkIdMock,
   getThreadByIdMock,
   getThreadRepliesMock,
+  getCommunityByIdMock,
+  getActiveCommunityMembershipMock,
   buildThreadCardDataMock,
   replyComposerMock,
   threadCardMock,
@@ -18,6 +20,8 @@ const {
   getUserByClerkIdMock: vi.fn(),
   getThreadByIdMock: vi.fn(),
   getThreadRepliesMock: vi.fn(),
+  getCommunityByIdMock: vi.fn(),
+  getActiveCommunityMembershipMock: vi.fn(),
   buildThreadCardDataMock: vi.fn(),
   replyComposerMock: vi.fn(),
   threadCardMock: vi.fn(),
@@ -41,6 +45,14 @@ vi.mock("@/database/actions/thread.actions", () => ({
   getThreadReplies: getThreadRepliesMock,
 }));
 
+vi.mock("@/database/actions/community.actions", () => ({
+  getCommunityById: getCommunityByIdMock,
+}));
+
+vi.mock("@/database/actions/community-membership.actions", () => ({
+  getActiveCommunityMembership: getActiveCommunityMembershipMock,
+}));
+
 vi.mock("@/lib/utils/thread.utils", () => ({
   buildThreadCardData: buildThreadCardDataMock,
 }));
@@ -60,6 +72,8 @@ const upperHexId = "507F1F77BCF86CD799439011";
 
 describe("app/(root)/thread/[threadId]/page", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
+
     redirectMock.mockImplementation((url: string) => {
       throw new Error(`NEXT_REDIRECT:${url}`);
     });
@@ -128,6 +142,92 @@ describe("app/(root)/thread/[threadId]/page", () => {
     },
   );
 
+  it("calls notFound when a community thread references a missing community", async () => {
+    currentUserMock.mockResolvedValueOnce({ id: "clerk_1" });
+    getUserByClerkIdMock.mockResolvedValueOnce({ _id: "user_1" });
+    getThreadByIdMock.mockResolvedValueOnce({
+      _id: validId,
+      text: "Community post",
+      author: { _id: "a1" },
+      communityId: "comm_obj_1",
+    });
+    getCommunityByIdMock.mockResolvedValueOnce(null);
+
+    await expect(
+      ThreadPage({ params: Promise.resolve({ threadId: validId }) }),
+    ).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(getThreadRepliesMock).not.toHaveBeenCalled();
+  });
+
+  it("renders private community lock card for non-members", async () => {
+    currentUserMock.mockResolvedValueOnce({ id: "clerk_1" });
+    getUserByClerkIdMock.mockResolvedValueOnce({ _id: "user_1" });
+    getThreadByIdMock.mockResolvedValueOnce({
+      _id: validId,
+      text: "Secret post",
+      author: { _id: "a1" },
+      communityId: "comm_obj_1",
+    });
+    getCommunityByIdMock.mockResolvedValueOnce({
+      _id: "comm_obj_1",
+      publicId: "secret-club",
+      name: "Secret Club",
+      visibility: "private",
+      ownerId: { _id: "owner_1" },
+    });
+    getActiveCommunityMembershipMock.mockResolvedValueOnce(null);
+
+    render(
+      await ThreadPage({ params: Promise.resolve({ threadId: validId }) }),
+    );
+
+    expect(screen.getByText("Private Community Thread")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Secret Club" })).toHaveAttribute(
+      "href",
+      "/communities/secret-club",
+    );
+    expect(getThreadRepliesMock).not.toHaveBeenCalled();
+  });
+
+  it("renders join prompt instead of reply composer for non-members on a public community thread", async () => {
+    const rawThread = {
+      _id: validId,
+      text: "Public community post",
+      author: { _id: "a1" },
+      communityId: "comm_obj_1",
+    };
+    const rootCard = { id: validId, text: "Public community post" };
+
+    currentUserMock.mockResolvedValueOnce({ id: "clerk_1" });
+    getUserByClerkIdMock.mockResolvedValueOnce({ _id: "user_1" });
+    getThreadByIdMock.mockResolvedValueOnce(rawThread);
+    getCommunityByIdMock.mockResolvedValueOnce({
+      _id: "comm_obj_1",
+      publicId: "ts-devs",
+      name: "TypeScript Devs",
+      visibility: "public",
+      ownerId: { _id: "owner_1" },
+    });
+    getActiveCommunityMembershipMock.mockResolvedValueOnce(null);
+    getThreadRepliesMock.mockResolvedValueOnce([]);
+    buildThreadCardDataMock.mockResolvedValueOnce([rootCard]);
+
+    render(
+      await ThreadPage({ params: Promise.resolve({ threadId: validId }) }),
+    );
+
+    expect(screen.queryByTestId("reply-composer")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "TypeScript Devs" }),
+    ).toHaveAttribute("href", "/communities/ts-devs");
+    expect(threadCardMock.mock.calls[0][0]).toEqual({
+      ...rootCard,
+      community: { publicId: "ts-devs", name: "TypeScript Devs" },
+      canDelete: false,
+      latestReply: null,
+    });
+  });
+
   it("accepts uppercase hex IDs and renders empty replies state", async () => {
     const rawThread = { _id: upperHexId, text: "Root", author: { _id: "a1" } };
     const rootCard = { id: upperHexId, text: "Root" };
@@ -189,8 +289,19 @@ describe("app/(root)/thread/[threadId]/page", () => {
 
     const cards = screen.getAllByTestId("thread-card");
     expect(cards).toHaveLength(3);
-    expect(threadCardMock.mock.calls[0][0]).toEqual(rootCard);
-    expect(threadCardMock.mock.calls[1][0]).toEqual(replyCards[0]);
-    expect(threadCardMock.mock.calls[2][0]).toEqual(replyCards[1]);
+    expect(threadCardMock.mock.calls[0][0]).toEqual({
+      ...rootCard,
+      community: null,
+      canDelete: false,
+      latestReply: null,
+    });
+    expect(threadCardMock.mock.calls[1][0]).toEqual({
+      ...replyCards[0],
+      canDelete: false,
+    });
+    expect(threadCardMock.mock.calls[2][0]).toEqual({
+      ...replyCards[1],
+      canDelete: false,
+    });
   });
 });
