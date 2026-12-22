@@ -56,7 +56,7 @@ describe("lib/utils/thread.utils", () => {
     expect(getReplySummariesMock).not.toHaveBeenCalled();
   });
 
-  it("maps valid threads with like counts, liked state, and reply summaries for an authenticated user", async () => {
+  it("maps valid threads with like counts, liked state, mentions, and reply summaries for an authenticated user", async () => {
     const latestReply = {
       id: replyThreadId.toString(),
       text: "Latest reply text",
@@ -84,8 +84,9 @@ describe("lib/utils/thread.utils", () => {
         {
           _id: rootThreadId,
           publicId: "pub_root",
-          text: "Root thread",
+          text: "Root thread @bob",
           media: [{ url: "https://utfs.io/f/img1.png", key: "img1" }],
+          mentions: ["bob"],
           createdAt,
           parentId: null,
           author: {
@@ -135,8 +136,9 @@ describe("lib/utils/thread.utils", () => {
         id: rootThreadId.toString(),
         publicId: "pub_root",
         isReply: false,
-        text: "Root thread",
+        text: "Root thread @bob",
         media: [{ url: "https://utfs.io/f/img1.png", key: "img1" }],
+        mentions: ["bob"],
         createdAt,
         authorId: authorId.toString(),
         currentUserId: currentUserId.toString(),
@@ -156,6 +158,7 @@ describe("lib/utils/thread.utils", () => {
         isReply: true,
         text: "Reply thread",
         media: [],
+        mentions: [],
         createdAt,
         authorId: authorId.toString(),
         currentUserId: currentUserId.toString(),
@@ -206,6 +209,7 @@ describe("lib/utils/thread.utils", () => {
       replyCount: 0,
       latestReply: null,
       media: [],
+      mentions: [],
     });
   });
 });

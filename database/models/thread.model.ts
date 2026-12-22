@@ -1,5 +1,9 @@
 import mongoose, { Schema, Types, type Document, type Model } from "mongoose";
 
+import {
+  MAX_THREAD_HASHTAGS,
+  MAX_THREAD_MENTIONS,
+} from "@/lib/utils/thread-text.utils";
 import { MAX_THREAD_IMAGES } from "@/lib/validations/thread";
 
 export interface IThreadMedia {
@@ -14,6 +18,8 @@ export interface IThread extends Document {
   parentId: Types.ObjectId | null;
   communityId: Types.ObjectId | null;
   media: IThreadMedia[];
+  mentions: string[];
+  hashtags: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -71,6 +77,22 @@ const ThreadSchema = new Schema<IThread>(
         message: `A thread can contain at most ${MAX_THREAD_IMAGES} images.`,
       },
     },
+    mentions: {
+      type: [String],
+      default: [],
+      validate: {
+        validator: (items: string[]) => items.length <= MAX_THREAD_MENTIONS,
+        message: `A thread can contain at most ${MAX_THREAD_MENTIONS} mentions.`,
+      },
+    },
+    hashtags: {
+      type: [String],
+      default: [],
+      validate: {
+        validator: (items: string[]) => items.length <= MAX_THREAD_HASHTAGS,
+        message: `A thread can contain at most ${MAX_THREAD_HASHTAGS} hashtags.`,
+      },
+    },
   },
   {
     timestamps: true,
@@ -96,6 +118,10 @@ ThreadSchema.index({ parentId: 1, createdAt: 1 });
 
 // Optimize Community feeds and Community-specific reply lookups.
 ThreadSchema.index({ communityId: 1, parentId: 1, createdAt: 1 });
+
+// Optimize mention lookups and hashtag search / trending queries.
+ThreadSchema.index({ mentions: 1, createdAt: -1 });
+ThreadSchema.index({ hashtags: 1, communityId: 1, createdAt: -1 });
 
 // Reuse the existing model during Next.js development hot reloads.
 const Thread: Model<IThread> =

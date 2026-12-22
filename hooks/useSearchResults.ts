@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { parseHashtagSearchTerm } from "@/lib/search/search-helpers";
 import {
   isRecord,
   isSearchResponse,
@@ -10,6 +11,9 @@ import {
 export const MIN_SEARCH_LENGTH = 3;
 export const MAX_SEARCH_LENGTH = 50;
 const SEARCH_DEBOUNCE_MS = 300;
+
+const isSearchableQuery = (query: string): boolean =>
+  query.length >= MIN_SEARCH_LENGTH || parseHashtagSearchTerm(query) !== null;
 
 const parseTab = (value: string | null): SearchTab => {
   const validTabs: SearchTab[] = ["top", "people", "usernames", "threads"];
@@ -48,12 +52,12 @@ export const useSearchResults = ({
     null,
   );
   const [isLoading, setIsLoading] = useState(
-    initialQuery.trim().length >= MIN_SEARCH_LENGTH,
+    isSearchableQuery(initialQuery.trim()),
   );
   const [error, setError] = useState("");
 
   const normalizedSearchTerm = searchTerm.trim();
-  const canSearch = normalizedSearchTerm.length >= MIN_SEARCH_LENGTH;
+  const canSearch = isSearchableQuery(normalizedSearchTerm);
 
   // Debounce only typing so tab switches, pagination, and submits fire immediately
   useEffect(() => {
@@ -61,7 +65,7 @@ export const useSearchResults = ({
       return;
     }
 
-    if (normalizedSearchTerm.length < MIN_SEARCH_LENGTH) {
+    if (!isSearchableQuery(normalizedSearchTerm)) {
       setDebouncedQuery(normalizedSearchTerm);
       return;
     }
@@ -131,7 +135,7 @@ export const useSearchResults = ({
     setSearchResults(null);
     setError("");
 
-    if (debouncedQuery.length < MIN_SEARCH_LENGTH) {
+    if (!isSearchableQuery(debouncedQuery)) {
       setIsLoading(false);
       return;
     }

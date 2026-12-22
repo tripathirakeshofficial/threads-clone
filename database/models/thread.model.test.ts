@@ -2,6 +2,10 @@ import { Types } from "mongoose";
 import { describe, expect, it, vi } from "vitest";
 
 import Thread from "@/database/models/thread.model";
+import {
+  MAX_THREAD_HASHTAGS,
+  MAX_THREAD_MENTIONS,
+} from "@/lib/utils/thread-text.utils";
 
 const getValidationError = async (doc: { validate: () => Promise<void> }) => {
   try {
@@ -14,7 +18,7 @@ const getValidationError = async (doc: { validate: () => Promise<void> }) => {
 };
 
 describe("database/models/thread.model", () => {
-  it("accepts a valid root thread, trims strings, and applies null defaults", async () => {
+  it("accepts a valid root thread, trims strings, and applies defaults", async () => {
     const authorId = new Types.ObjectId();
     const doc = new Thread({
       publicId: "  th_123  ",
@@ -26,6 +30,8 @@ describe("database/models/thread.model", () => {
     expect(doc.publicId).toBe("th_123");
     expect(doc.text).toBe("Hello world");
     expect(doc.media).toEqual([]);
+    expect(doc.mentions).toEqual([]);
+    expect(doc.hashtags).toEqual([]);
     expect(doc.author.equals(authorId)).toBe(true);
     expect(doc.parentId).toBeNull();
     expect(doc.communityId).toBeNull();
@@ -54,6 +60,29 @@ describe("database/models/thread.model", () => {
       }),
     );
     expect(tooManyImages?.errors.media?.kind).toBe("user defined");
+  });
+
+  it("rejects threads exceeding max mentions or hashtags", async () => {
+    const authorId = new Types.ObjectId();
+
+    const tooMany = await getValidationError(
+      new Thread({
+        publicId: "th_tokens",
+        text: "Hello",
+        author: authorId,
+        mentions: Array.from(
+          { length: MAX_THREAD_MENTIONS + 1 },
+          (_, i) => `user_${i}`,
+        ),
+        hashtags: Array.from(
+          { length: MAX_THREAD_HASHTAGS + 1 },
+          (_, i) => `tag_${i}`,
+        ),
+      }),
+    );
+
+    expect(tooMany?.errors.mentions?.kind).toBe("user defined");
+    expect(tooMany?.errors.hashtags?.kind).toBe("user defined");
   });
 
   it("accepts a valid reply belonging to a parent thread and community", async () => {
@@ -112,6 +141,8 @@ describe("database/models/thread.model", () => {
         [{ author: 1, createdAt: -1 }, expect.any(Object)],
         [{ parentId: 1, createdAt: 1 }, expect.any(Object)],
         [{ communityId: 1, parentId: 1, createdAt: 1 }, expect.any(Object)],
+        [{ mentions: 1, createdAt: -1 }, expect.any(Object)],
+        [{ hashtags: 1, communityId: 1, createdAt: -1 }, expect.any(Object)],
       ]),
     );
   });

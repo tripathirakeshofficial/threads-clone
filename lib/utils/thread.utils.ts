@@ -25,6 +25,7 @@ interface ThreadInput {
   publicId: string;
   text: string;
   media?: IThreadMedia[];
+  mentions?: string[];
   createdAt: Date;
   parentId: Types.ObjectId | null;
   author: ThreadAuthor | null;
@@ -36,6 +37,7 @@ export interface ThreadCardData {
   isReply: boolean;
   text: string;
   media: IThreadMedia[];
+  mentions: string[];
   createdAt: Date;
   authorId: string;
   currentUserId: string;
@@ -99,6 +101,7 @@ export async function buildThreadCardData(
         url: item.url,
         key: item.key,
       })),
+      mentions: thread.mentions ?? [],
       createdAt: thread.createdAt,
       authorId: String(thread.author._id),
       currentUserId: currentUserIdString,

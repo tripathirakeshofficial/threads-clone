@@ -1,10 +1,11 @@
 import "server-only";
 
-import { Types } from "mongoose";
+import { type PipelineStage, Types } from "mongoose";
 
 import connectToDatabase from "@/database";
 import Thread from "@/database/models/thread.model";
 import User from "@/database/models/user.model";
+import { parseHashtagSearchTerm } from "@/lib/search/search-helpers";
 
 export interface SearchThreadResult {
   _id: Types.ObjectId;
@@ -36,7 +37,32 @@ interface RankedThreadSearchAggregateResult {
 const escapeSearchTerm = (searchTerm: string): string =>
   searchTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Search top-level threads by content with newest-first pagination.
+// Build a global top-level filter using exact hashtag matching or text regex search.
+const buildThreadSearchFilter = (normalizedSearchTerm: string) => {
+  const hashtagTerm = parseHashtagSearchTerm(normalizedSearchTerm);
+
+  if (hashtagTerm) {
+    return {
+      hashtagTerm,
+      filter: {
+        parentId: null,
+        communityId: null,
+        hashtags: hashtagTerm,
+      },
+    };
+  }
+
+  return {
+    hashtagTerm: null,
+    filter: {
+      parentId: null,
+      communityId: null,
+      text: { $regex: escapeSearchTerm(normalizedSearchTerm), $options: "i" },
+    },
+  };
+};
+
+// Search global top-level threads by content or hashtag with newest-first pagination.
 export async function searchThreads(
   searchTerm: string,
   page = 1,
@@ -50,12 +76,7 @@ export async function searchThreads(
 
   await connectToDatabase();
 
-  const escapedSearchTerm = escapeSearchTerm(normalizedSearchTerm);
-
-  const filter = {
-    parentId: null,
-    text: { $regex: escapedSearchTerm, $options: "i" },
-  };
+  const { filter } = buildThreadSearchFilter(normalizedSearchTerm);
 
   const [results, total] = await Promise.all([
     Thread.find(filter)
@@ -77,8 +98,8 @@ export async function searchThreads(
   };
 }
 
-// Search top-level threads by content using relevance-based pagination.
-// This function is intended for the combined Top search results.
+// Search global top-level threads by content using relevance-based pagination,
+// or newest-first when filtering by an exact #hashtag.
 export async function searchThreadsByRelevance(
   searchTerm: string,
   page = 1,
@@ -92,102 +113,106 @@ export async function searchThreadsByRelevance(
 
   await connectToDatabase();
 
+  const { hashtagTerm, filter } = buildThreadSearchFilter(normalizedSearchTerm);
   const escapedSearchTerm = escapeSearchTerm(normalizedSearchTerm);
 
-  const filter = {
-    parentId: null,
-    text: { $regex: escapedSearchTerm, $options: "i" },
-  };
+  const pipeline: PipelineStage[] = [{ $match: filter }];
 
-  const [aggregateResult] =
-    await Thread.aggregate<RankedThreadSearchAggregateResult>([
-      { $match: filter },
-      {
-        $addFields: {
-          _matchRank: {
-            $cond: [
-              {
-                $regexMatch: {
-                  input: "$text",
-                  regex: `^${escapedSearchTerm}$`,
-                  options: "i",
-                },
+  if (!hashtagTerm) {
+    pipeline.push({
+      $addFields: {
+        _matchRank: {
+          $cond: [
+            {
+              $regexMatch: {
+                input: "$text",
+                regex: `^${escapedSearchTerm}$`,
+                options: "i",
               },
-              0,
-              {
-                $cond: [
-                  {
-                    $regexMatch: {
-                      input: "$text",
-                      regex: `^${escapedSearchTerm}`,
-                      options: "i",
-                    },
-                  },
-                  1,
-                  2,
-                ],
-              },
-            ],
-          },
-          _matchPosition: {
-            $let: {
-              vars: {
-                match: {
-                  $regexFind: {
+            },
+            0,
+            {
+              $cond: [
+                {
+                  $regexMatch: {
                     input: "$text",
-                    regex: escapedSearchTerm,
+                    regex: `^${escapedSearchTerm}`,
                     options: "i",
                   },
                 },
+                1,
+                2,
+              ],
+            },
+          ],
+        },
+        _matchPosition: {
+          $let: {
+            vars: {
+              match: {
+                $regexFind: {
+                  input: "$text",
+                  regex: escapedSearchTerm,
+                  options: "i",
+                },
               },
-              in: {
-                $ifNull: ["$$match.idx", 2147483647],
-              },
+            },
+            in: {
+              $ifNull: ["$$match.idx", 2147483647],
             },
           },
         },
       },
-      {
-        $lookup: {
-          from: User.collection.name,
-          localField: "author",
-          foreignField: "_id",
-          as: "author",
-        },
+    });
+  }
+
+  pipeline.push(
+    {
+      $lookup: {
+        from: User.collection.name,
+        localField: "author",
+        foreignField: "_id",
+        as: "author",
       },
-      { $unwind: "$author" },
-      {
-        $facet: {
-          results: [
-            {
-              $sort: {
-                _matchRank: 1,
-                _matchPosition: 1,
-                createdAt: -1,
-                publicId: 1,
-              },
-            },
-            { $skip: (page - 1) * limit },
-            { $limit: limit },
-            {
-              $project: {
-                _id: 1,
-                publicId: 1,
-                text: 1,
-                createdAt: 1,
-                author: {
-                  _id: "$author._id",
-                  name: "$author.name",
-                  username: "$author.username",
-                  image: "$author.image",
+    },
+    { $unwind: "$author" },
+    {
+      $facet: {
+        results: [
+          {
+            $sort: hashtagTerm
+              ? { createdAt: -1, publicId: 1 }
+              : {
+                  _matchRank: 1,
+                  _matchPosition: 1,
+                  createdAt: -1,
+                  publicId: 1,
                 },
+          },
+          { $skip: (page - 1) * limit },
+          { $limit: limit },
+          {
+            $project: {
+              _id: 1,
+              publicId: 1,
+              text: 1,
+              createdAt: 1,
+              author: {
+                _id: "$author._id",
+                name: "$author.name",
+                username: "$author.username",
+                image: "$author.image",
               },
             },
-          ],
-          total: [{ $count: "count" }],
-        },
+          },
+        ],
+        total: [{ $count: "count" }],
       },
-    ]);
+    },
+  );
+
+  const [aggregateResult] =
+    await Thread.aggregate<RankedThreadSearchAggregateResult>(pipeline);
 
   const results = aggregateResult?.results ?? [];
   const total = aggregateResult?.total[0]?.count ?? 0;

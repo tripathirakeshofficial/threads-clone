@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   refreshMock,
@@ -27,6 +27,18 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({
     refresh: refreshMock,
   }),
+}));
+
+vi.mock("next/image", () => ({
+  default: ({
+    src,
+    alt,
+    ...props
+  }: {
+    src: string;
+    alt: string;
+    [key: string]: unknown;
+  }) => <img src={src} alt={alt} {...props} />,
 }));
 
 vi.mock("sonner", () => ({
@@ -56,6 +68,11 @@ describe("components/forms/ThreadComposer", () => {
       (file: Blob) => `blob:preview-${(file as File).name}`,
     );
     URL.revokeObjectURL = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it("renders textarea, character counter, and disabled Post button initially", () => {
@@ -132,6 +149,77 @@ describe("components/forms/ThreadComposer", () => {
     expect(screen.getByRole("button", { name: "Post" })).toBeDisabled();
     expect(toastErrorMock).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("submits on Enter and allows Shift+Enter without submitting", async () => {
+    createThreadMock.mockResolvedValue({ success: true });
+
+    render(<ThreadComposer />);
+
+    const textarea = screen.getByPlaceholderText("What's happening?");
+    fireEvent.change(textarea, { target: { value: "Line one" } });
+
+    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true });
+    expect(createThreadMock).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: false });
+
+    await waitFor(() => {
+      expect(createThreadMock).toHaveBeenCalledWith({
+        text: "Line one",
+        media: [],
+      });
+    });
+  });
+
+  it("does not submit on Enter while autocomplete suggestions are loading and inserts on Enter when loaded", async () => {
+    vi.useFakeTimers();
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        tab: "usernames",
+        results: [
+          {
+            type: "usernames",
+            name: "Alice",
+            username: "alice",
+            image: "https://img.clerk.com/alice.png",
+          },
+        ],
+        total: 1,
+        page: 1,
+        limit: 10,
+        totalPages: 1,
+        counts: { people: 0, usernames: 1, threads: 0 },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ThreadComposer />);
+
+    const textarea = screen.getByPlaceholderText(
+      "What's happening?",
+    ) as HTMLTextAreaElement;
+
+    fireEvent.change(textarea, {
+      target: { value: "Hello @ali", selectionStart: 10 },
+    });
+
+    // Loading state: Enter should neither submit nor insert.
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(createThreadMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+
+    // Selecting with Enter inserts @alice without submitting the form.
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(textarea).toHaveValue("Hello @alice ");
+    expect(createThreadMock).not.toHaveBeenCalled();
   });
 
   it("shows the action error message, error toast, and preserves input on failure", async () => {

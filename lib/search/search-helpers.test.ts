@@ -5,12 +5,30 @@ import {
   MAX_PAGE,
   MAX_SEARCH_LENGTH,
   PAGE_LIMIT,
+  parseHashtagSearchTerm,
   parseSearchParams,
   toPublicThreads,
   toPublicUsers,
 } from "@/lib/search/search-helpers";
 
 describe("lib/search/search-helpers", () => {
+  describe("parseHashtagSearchTerm", () => {
+    it("extracts and lowercases valid #hashtag queries", () => {
+      expect(parseHashtagSearchTerm("  #NextJS  ")).toBe("nextjs");
+      expect(parseHashtagSearchTerm("#a")).toBe("a");
+      expect(parseHashtagSearchTerm(`#${"a".repeat(50)}`)).toBe("a".repeat(50));
+    });
+
+    it("returns null for non-hashtag or invalid hashtag queries", () => {
+      expect(parseHashtagSearchTerm("")).toBeNull();
+      expect(parseHashtagSearchTerm("#")).toBeNull();
+      expect(parseHashtagSearchTerm("nextjs")).toBeNull();
+      expect(parseHashtagSearchTerm("#two words")).toBeNull();
+      expect(parseHashtagSearchTerm("#bad-tag")).toBeNull();
+      expect(parseHashtagSearchTerm(`#${"a".repeat(51)}`)).toBeNull();
+    });
+  });
+
   describe("parseSearchParams", () => {
     it("parses valid params with default tab and page", () => {
       const params = new URLSearchParams("q=%20%20react%20%20");
@@ -18,6 +36,23 @@ describe("lib/search/search-helpers", () => {
       expect(parseSearchParams(params)).toEqual({
         ok: true,
         searchTerm: "react",
+        tab: "top",
+        requestedPage: 1,
+      });
+    });
+
+    it("accepts short and 50-character #hashtag queries", () => {
+      expect(parseSearchParams(new URLSearchParams({ q: "#a" }))).toEqual({
+        ok: true,
+        searchTerm: "#a",
+        tab: "top",
+        requestedPage: 1,
+      });
+
+      const maxTag = `#${"x".repeat(50)}`;
+      expect(parseSearchParams(new URLSearchParams({ q: maxTag }))).toEqual({
+        ok: true,
+        searchTerm: maxTag,
         tab: "top",
         requestedPage: 1,
       });
@@ -55,6 +90,13 @@ describe("lib/search/search-helpers", () => {
         parseSearchParams(
           new URLSearchParams({ q: "a".repeat(MAX_SEARCH_LENGTH + 1) }),
         ),
+      ).toEqual({
+        ok: false,
+        error: "Search query must not exceed 50 characters.",
+      });
+
+      expect(
+        parseSearchParams(new URLSearchParams({ q: `#${"a".repeat(51)}` })),
       ).toEqual({
         ok: false,
         error: "Search query must not exceed 50 characters.",

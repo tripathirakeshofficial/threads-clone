@@ -6,6 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 
+import ThreadText from "@/components/threads/ThreadText";
 import { Button } from "@/components/ui/button";
 import { useThreadActions } from "@/hooks/useThreadActions";
 import { formatRelativeTime } from "@/lib/utils";
@@ -43,6 +44,7 @@ interface ThreadCardProps {
   isReply: boolean;
   text: string;
   media?: ThreadCardMedia[];
+  mentions?: string[];
   createdAt: Date | string;
   authorId: string;
   currentUserId: string;
@@ -65,6 +67,7 @@ const ThreadCard = ({
   isReply,
   text,
   media = [],
+  mentions = [],
   createdAt,
   authorId,
   currentUserId,
@@ -205,17 +208,15 @@ const ThreadCard = ({
             )}
           </div>
 
-          {hasText &&
-            (isReply ? (
-              <p className="thread-card_text">{text}</p>
-            ) : (
-              <Link
-                href={threadUrl}
-                className="thread-card_text hover:underline"
-              >
-                {text}
-              </Link>
-            ))}
+          {hasText && (
+            <p className="thread-card_text whitespace-pre-wrap">
+              <ThreadText
+                text={text}
+                mentions={mentions}
+                threadHref={isReply ? undefined : threadUrl}
+              />
+            </p>
+          )}
 
           {hasMedia &&
             (isReply ? (

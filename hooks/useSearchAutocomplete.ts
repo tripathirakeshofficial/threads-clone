@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { parseHashtagSearchTerm } from "@/lib/search/search-helpers";
 import type {
   SearchCategory,
   SearchPersonResult,
@@ -84,7 +85,9 @@ export const useSearchAutocomplete = (searchTerm: string) => {
   const [retryCount, setRetryCount] = useState(0);
 
   const normalizedSearchTerm = searchTerm.trim();
-  const canSearch = normalizedSearchTerm.length >= MIN_SEARCH_LENGTH;
+  const canSearch =
+    normalizedSearchTerm.length >= MIN_SEARCH_LENGTH ||
+    parseHashtagSearchTerm(normalizedSearchTerm) !== null;
 
   useEffect(() => {
     if (!canSearch) {

@@ -1,12 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { connectToDatabaseMock, findOneMock, createMock, findOneAndUpdateMock } =
-  vi.hoisted(() => ({
-    connectToDatabaseMock: vi.fn(),
-    findOneMock: vi.fn(),
-    createMock: vi.fn(),
-    findOneAndUpdateMock: vi.fn(),
-  }));
+const {
+  connectToDatabaseMock,
+  findMock,
+  findOneMock,
+  createMock,
+  findOneAndUpdateMock,
+  selectMock,
+  leanMock,
+} = vi.hoisted(() => ({
+  connectToDatabaseMock: vi.fn(),
+  findMock: vi.fn(),
+  findOneMock: vi.fn(),
+  createMock: vi.fn(),
+  findOneAndUpdateMock: vi.fn(),
+  selectMock: vi.fn(),
+  leanMock: vi.fn(),
+}));
 
 vi.mock("@/database", () => ({
   default: connectToDatabaseMock,
@@ -14,6 +24,7 @@ vi.mock("@/database", () => ({
 
 vi.mock("@/database/models/user.model", () => ({
   default: {
+    find: findMock,
     findOne: findOneMock,
     create: createMock,
     findOneAndUpdate: findOneAndUpdateMock,
@@ -22,6 +33,7 @@ vi.mock("@/database/models/user.model", () => ({
 
 import {
   createUser,
+  getExistingUsernames,
   getUserByClerkId,
   getUserByUsername,
   updateUserProfile,
@@ -31,6 +43,8 @@ describe("database/actions/user.actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     connectToDatabaseMock.mockResolvedValue(undefined);
+    findMock.mockReturnValue({ select: selectMock });
+    selectMock.mockReturnValue({ lean: leanMock });
   });
 
   describe("getUserByClerkId", () => {
@@ -56,6 +70,33 @@ describe("database/actions/user.actions", () => {
       expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
       expect(findOneMock).toHaveBeenCalledWith({ username: "rakesh_dev" });
       expect(result).toEqual(mockUser);
+    });
+  });
+
+  describe("getExistingUsernames", () => {
+    it("returns an empty array without connecting when no valid usernames are provided", async () => {
+      expect(await getExistingUsernames([])).toEqual([]);
+      expect(await getExistingUsernames(["   ", ""])).toEqual([]);
+      expect(connectToDatabaseMock).not.toHaveBeenCalled();
+      expect(findMock).not.toHaveBeenCalled();
+    });
+
+    it("normalizes, deduplicates, and returns only existing usernames in order", async () => {
+      leanMock.mockResolvedValue([{ username: "bob" }, { username: "alice" }]);
+
+      const result = await getExistingUsernames([
+        "  Alice ",
+        "ghost",
+        "alice",
+        "BOB",
+      ]);
+
+      expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
+      expect(findMock).toHaveBeenCalledWith({
+        username: { $in: ["alice", "ghost", "bob"] },
+      });
+      expect(selectMock).toHaveBeenCalledWith("username -_id");
+      expect(result).toEqual(["alice", "bob"]);
     });
   });
 
