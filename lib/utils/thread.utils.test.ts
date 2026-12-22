@@ -60,6 +60,7 @@ describe("lib/utils/thread.utils", () => {
           _id: rootThreadId,
           publicId: "pub_root",
           text: "Root thread",
+          media: [{ url: "https://utfs.io/f/img1.png", key: "img1" }],
           createdAt,
           parentId: null,
           author: {
@@ -109,6 +110,7 @@ describe("lib/utils/thread.utils", () => {
         publicId: "pub_root",
         isReply: false,
         text: "Root thread",
+        media: [{ url: "https://utfs.io/f/img1.png", key: "img1" }],
         createdAt,
         authorId: authorId.toString(),
         currentUserId: currentUserId.toString(),
@@ -125,6 +127,7 @@ describe("lib/utils/thread.utils", () => {
         publicId: "pub_reply",
         isReply: true,
         text: "Reply thread",
+        media: [],
         createdAt,
         authorId: authorId.toString(),
         currentUserId: currentUserId.toString(),
@@ -169,6 +172,7 @@ describe("lib/utils/thread.utils", () => {
       currentUserId: "",
       likeCount: 3,
       isLiked: false,
+      media: [],
     });
   });
 });

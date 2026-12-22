@@ -1,16 +1,39 @@
 import * as z from "zod";
 
-// Validate text and the optional parent reference for a new thread or reply.
-export const ThreadValidation = z.object({
-  text: z
-    .string()
-    .trim()
-    .min(1, "Thread text cannot be empty")
-    .max(500, "Thread text cannot exceed 500 characters"),
+export const MAX_THREAD_IMAGES = 5;
 
-  parentId: z
-    .string()
-    .regex(/^[a-f\d]{24}$/i, "Invalid parent thread ID")
-    .nullable()
-    .optional(),
+export const ThreadMediaSchema = z.object({
+  url: z.string().trim().min(1, "Media URL is required"),
+  key: z.string().trim().min(1, "Media key is required"),
 });
+
+// Validate text, optional media (up to 5 images), and optional parent reference.
+export const ThreadValidation = z
+  .object({
+    text: z
+      .string()
+      .trim()
+      .max(500, "Thread text cannot exceed 500 characters")
+      .default(""),
+
+    media: z
+      .array(ThreadMediaSchema)
+      .max(
+        MAX_THREAD_IMAGES,
+        `You can upload up to ${MAX_THREAD_IMAGES} images`,
+      )
+      .default([]),
+
+    parentId: z
+      .string()
+      .regex(/^[a-f\d]{24}$/i, "Invalid parent thread ID")
+      .nullable()
+      .optional(),
+  })
+  .refine((data) => data.text.trim().length > 0 || data.media.length > 0, {
+    message: "Thread must include text or at least one image",
+    path: ["text"],
+  });
+
+export type ThreadMediaInput = z.infer<typeof ThreadMediaSchema>;
+export type ThreadValidationInput = z.infer<typeof ThreadValidation>;

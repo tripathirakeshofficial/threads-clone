@@ -8,6 +8,7 @@ const {
   getThreadByIdMock,
   createThreadInDbMock,
   deleteThreadInDbMock,
+  deleteFilesMock,
 } = vi.hoisted(() => ({
   authMock: vi.fn(),
   revalidatePathMock: vi.fn(),
@@ -15,6 +16,7 @@ const {
   getThreadByIdMock: vi.fn(),
   createThreadInDbMock: vi.fn(),
   deleteThreadInDbMock: vi.fn(),
+  deleteFilesMock: vi.fn(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({
@@ -33,6 +35,12 @@ vi.mock("@/database/actions/thread.actions", () => ({
   getThreadById: getThreadByIdMock,
   createThread: createThreadInDbMock,
   deleteThread: deleteThreadInDbMock,
+}));
+
+vi.mock("uploadthing/server", () => ({
+  UTApi: class {
+    deleteFiles = deleteFilesMock;
+  },
 }));
 
 import { createThread, deleteThread } from "@/lib/actions/thread.actions";
@@ -67,7 +75,7 @@ describe("lib/actions/thread.actions", () => {
 
       expect(result).toEqual({
         success: false,
-        message: "Invalid thread information. Please check your text.",
+        message: "Thread must include text or at least one image",
       });
       expect(getUserByClerkIdMock).not.toHaveBeenCalled();
     });
@@ -112,6 +120,7 @@ describe("lib/actions/thread.actions", () => {
 
       expect(createThreadInDbMock).toHaveBeenCalledWith({
         text: "First post",
+        media: [],
         authorId: userId,
         parentId: null,
       });
@@ -136,6 +145,7 @@ describe("lib/actions/thread.actions", () => {
 
       expect(createThreadInDbMock).toHaveBeenCalledWith({
         text: "Replying!",
+        media: [],
         authorId: userId,
         parentId: parentThreadId,
       });
@@ -221,7 +231,10 @@ describe("lib/actions/thread.actions", () => {
         author: { _id: userId, username: "alice" },
         parentId: null,
       });
-      deleteThreadInDbMock.mockResolvedValue({ deletedCount: 0 });
+      deleteThreadInDbMock.mockResolvedValue({
+        deletedCount: 0,
+        deletedMediaKeys: [],
+      });
 
       const result = await deleteThread(threadId.toString());
 
@@ -241,17 +254,79 @@ describe("lib/actions/thread.actions", () => {
         author: { _id: userId, username: "alice" },
         parentId: null,
       });
-      deleteThreadInDbMock.mockResolvedValue({ deletedCount: 1 });
+      deleteThreadInDbMock.mockResolvedValue({
+        deletedCount: 1,
+        deletedMediaKeys: [],
+      });
 
       const result = await deleteThread(threadId.toString());
 
       expect(deleteThreadInDbMock).toHaveBeenCalledWith(threadId);
+      expect(deleteFilesMock).not.toHaveBeenCalled();
       expect(revalidatePathMock).toHaveBeenCalledWith("/");
       expect(revalidatePathMock).toHaveBeenCalledWith("/@alice/thread/pub_1");
       expect(result).toEqual({
         success: true,
         message: "Thread deleted successfully.",
       });
+    });
+
+    it("deletes associated UploadThing files when deletedMediaKeys is non-empty", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getThreadByIdMock.mockResolvedValue({
+        _id: threadId,
+        publicId: "pub_1",
+        author: { _id: userId, username: "alice" },
+        parentId: null,
+      });
+      deleteThreadInDbMock.mockResolvedValue({
+        deletedCount: 1,
+        deletedMediaKeys: ["key_1", "key_2"],
+      });
+      deleteFilesMock.mockResolvedValue({ success: true });
+
+      const result = await deleteThread(threadId.toString());
+
+      expect(deleteFilesMock).toHaveBeenCalledWith(["key_1", "key_2"]);
+      expect(result).toEqual({
+        success: true,
+        message: "Thread deleted successfully.",
+      });
+    });
+
+    it("still succeeds and logs an error if UploadThing cleanup fails", async () => {
+      const consoleErrorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getThreadByIdMock.mockResolvedValue({
+        _id: threadId,
+        publicId: "pub_1",
+        author: { _id: userId, username: "alice" },
+        parentId: null,
+      });
+      deleteThreadInDbMock.mockResolvedValue({
+        deletedCount: 1,
+        deletedMediaKeys: ["key_1"],
+      });
+      deleteFilesMock.mockRejectedValueOnce(new Error("UploadThing down"));
+
+      const result = await deleteThread(threadId.toString());
+
+      expect(deleteFilesMock).toHaveBeenCalledWith(["key_1"]);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        "Failed to delete thread media from UploadThing:",
+        expect.any(Error),
+      );
+      expect(result).toEqual({
+        success: true,
+        message: "Thread deleted successfully.",
+      });
+
+      consoleErrorSpy.mockRestore();
     });
 
     it("deletes a reply and revalidates home and parent thread detail path", async () => {
@@ -269,7 +344,10 @@ describe("lib/actions/thread.actions", () => {
           publicId: "parent_1",
           author: { _id: otherUserId, username: "bob" },
         });
-      deleteThreadInDbMock.mockResolvedValue({ deletedCount: 1 });
+      deleteThreadInDbMock.mockResolvedValue({
+        deletedCount: 1,
+        deletedMediaKeys: [],
+      });
 
       const result = await deleteThread(threadId.toString());
 
@@ -284,7 +362,10 @@ describe("lib/actions/thread.actions", () => {
     it("deletes a reply and revalidates only home when parent thread or its author is missing", async () => {
       authMock.mockResolvedValue({ userId: "clerk_123" });
       getUserByClerkIdMock.mockResolvedValue({ _id: userId });
-      deleteThreadInDbMock.mockResolvedValue({ deletedCount: 1 });
+      deleteThreadInDbMock.mockResolvedValue({
+        deletedCount: 1,
+        deletedMediaKeys: [],
+      });
 
       getThreadByIdMock
         .mockResolvedValueOnce({

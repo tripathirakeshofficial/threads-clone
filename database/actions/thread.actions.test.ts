@@ -124,6 +124,7 @@ describe("database/actions/thread.actions", () => {
       expect(threadCreateMock).toHaveBeenCalledWith({
         publicId: expect.any(String),
         text: "Hello world",
+        media: [],
         author: authorId,
         parentId: null,
       });
@@ -149,6 +150,7 @@ describe("database/actions/thread.actions", () => {
       expect(threadCreateMock).toHaveBeenLastCalledWith({
         publicId: expect.any(String),
         text: "Reply",
+        media: [],
         author: authorId,
         parentId: rootId,
       });
@@ -313,17 +315,23 @@ describe("database/actions/thread.actions", () => {
       expect(likeDeleteManyMock).not.toHaveBeenCalled();
       expect(threadDeleteManyMock).not.toHaveBeenCalled();
       expect(endSessionMock).toHaveBeenCalledTimes(1);
-      expect(result).toEqual({ deletedCount: 0 });
+      expect(result).toEqual({ deletedCount: 0, deletedMediaKeys: [] });
     });
 
     it("deletes only the reply and its likes when target has a parentId", async () => {
-      leanMock.mockResolvedValue({ _id: replyId, parentId: rootId });
+      leanMock
+        .mockResolvedValueOnce({ _id: replyId, parentId: rootId })
+        .mockResolvedValueOnce([{ media: [{ key: "reply-img-1" }] }]);
       likeDeleteManyMock.mockResolvedValue({ deletedCount: 2 });
       threadDeleteManyMock.mockResolvedValue({ deletedCount: 1 });
 
       const result = await deleteThread(replyId);
 
-      expect(threadFindMock).not.toHaveBeenCalled();
+      expect(threadFindMock).toHaveBeenCalledTimes(1);
+      expect(threadFindMock).toHaveBeenCalledWith({
+        _id: { $in: [replyId] },
+        "media.0": { $exists: true },
+      });
       expect(likeDeleteManyMock).toHaveBeenCalledWith(
         { threadId: { $in: [replyId] } },
         { session: mockSession },
@@ -333,7 +341,10 @@ describe("database/actions/thread.actions", () => {
         { session: mockSession },
       );
       expect(endSessionMock).toHaveBeenCalledTimes(1);
-      expect(result).toEqual({ deletedCount: 1 });
+      expect(result).toEqual({
+        deletedCount: 1,
+        deletedMediaKeys: ["reply-img-1"],
+      });
     });
 
     it("recursively collects descendant replies and deletes them atomically for a root thread", async () => {
@@ -341,7 +352,8 @@ describe("database/actions/thread.actions", () => {
         .mockResolvedValueOnce({ _id: rootId, parentId: null })
         .mockResolvedValueOnce([{ _id: replyId }])
         .mockResolvedValueOnce([{ _id: nestedReplyId }, { _id: rootId }])
-        .mockResolvedValueOnce([]);
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ media: [{ key: "k1" }, { key: "k2" }] }]);
       likeDeleteManyMock.mockResolvedValue({ deletedCount: 5 });
       threadDeleteManyMock.mockResolvedValue({ deletedCount: 3 });
 
@@ -365,7 +377,10 @@ describe("database/actions/thread.actions", () => {
         { session: mockSession },
       );
       expect(endSessionMock).toHaveBeenCalledTimes(1);
-      expect(result).toEqual({ deletedCount: 3 });
+      expect(result).toEqual({
+        deletedCount: 3,
+        deletedMediaKeys: ["k1", "k2"],
+      });
     });
 
     it("always ends the session even when the transaction throws", async () => {

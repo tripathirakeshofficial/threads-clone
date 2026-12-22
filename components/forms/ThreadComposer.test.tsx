@@ -7,13 +7,21 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { refreshMock, toastSuccessMock, toastErrorMock, createThreadMock } =
-  vi.hoisted(() => ({
-    refreshMock: vi.fn(),
-    toastSuccessMock: vi.fn(),
-    toastErrorMock: vi.fn(),
-    createThreadMock: vi.fn(),
-  }));
+const {
+  refreshMock,
+  toastSuccessMock,
+  toastErrorMock,
+  toastWarningMock,
+  createThreadMock,
+  startUploadMock,
+} = vi.hoisted(() => ({
+  refreshMock: vi.fn(),
+  toastSuccessMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+  toastWarningMock: vi.fn(),
+  createThreadMock: vi.fn(),
+  startUploadMock: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -25,6 +33,7 @@ vi.mock("sonner", () => ({
   toast: {
     success: toastSuccessMock,
     error: toastErrorMock,
+    warning: toastWarningMock,
   },
 }));
 
@@ -32,11 +41,21 @@ vi.mock("@/lib/actions/thread.actions", () => ({
   createThread: createThreadMock,
 }));
 
+vi.mock("@/lib/uploadthing", () => ({
+  useUploadThing: () => ({
+    startUpload: startUploadMock,
+  }),
+}));
+
 import ThreadComposer from "@/components/forms/ThreadComposer";
 
 describe("components/forms/ThreadComposer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    URL.createObjectURL = vi.fn(
+      (file: Blob) => `blob:preview-${(file as File).name}`,
+    );
+    URL.revokeObjectURL = vi.fn();
   });
 
   it("renders textarea, character counter, and disabled Post button initially", () => {
@@ -78,7 +97,7 @@ describe("components/forms/ThreadComposer", () => {
     fireEvent.submit(form);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Thread text cannot be empty.",
+      "Thread must include text or at least one image.",
     );
     expect(createThreadMock).not.toHaveBeenCalled();
     expect(toastSuccessMock).not.toHaveBeenCalled();
@@ -100,6 +119,7 @@ describe("components/forms/ThreadComposer", () => {
     await waitFor(() => {
       expect(createThreadMock).toHaveBeenCalledWith({
         text: "  Shipping tests today!  ",
+        media: [],
       });
       expect(toastSuccessMock).toHaveBeenCalledWith(
         "Thread created successfully.",
@@ -214,5 +234,105 @@ describe("components/forms/ThreadComposer", () => {
       expect(textarea).toHaveValue("");
       expect(screen.getByRole("button", { name: "Post" })).toBeDisabled();
     });
+  });
+
+  it("selects images via the + button, removes an image, and posts an image-only thread", async () => {
+    startUploadMock.mockResolvedValue([
+      { ufsUrl: "https://abc.ufs.sh/f/one.png", key: "k1" },
+    ]);
+    createThreadMock.mockResolvedValue({ success: true });
+
+    const { container } = render(<ThreadComposer />);
+    const fileInput = container.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    const clickSpy = vi.spyOn(fileInput, "click");
+
+    fireEvent.click(screen.getByRole("button", { name: "Add images (0/5)" }));
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+
+    const file1 = new File(["img1"], "one.png", { type: "image/png" });
+    const file2 = new File(["img2"], "two.png", { type: "image/png" });
+
+    fireEvent.change(fileInput, { target: { files: [file1, file2] } });
+
+    expect(screen.getByText("2/5 images")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Post" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove image 2" }));
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview-two.png");
+    expect(screen.getByText("1/5 images")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+
+    await waitFor(() => {
+      expect(startUploadMock).toHaveBeenCalledWith([file1]);
+      expect(createThreadMock).toHaveBeenCalledWith({
+        text: "",
+        media: [{ url: "https://abc.ufs.sh/f/one.png", key: "k1" }],
+      });
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "Thread created successfully.",
+      );
+      expect(refreshMock).toHaveBeenCalledTimes(1);
+    });
+
+    expect(screen.queryByText(/\/5 images/)).not.toBeInTheDocument();
+  });
+
+  it("warns on non-image files, trims selections over 5 images, and blocks further uploads at the limit", () => {
+    const { container } = render(<ThreadComposer />);
+    const fileInput = container.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+
+    fireEvent.change(fileInput, { target: { files: [] } });
+    expect(toastWarningMock).not.toHaveBeenCalled();
+
+    const nonImage = new File(["txt"], "notes.txt", { type: "text/plain" });
+    const images = Array.from(
+      { length: 6 },
+      (_, i) => new File([`img${i}`], `img${i}.png`, { type: "image/png" }),
+    );
+
+    fireEvent.change(fileInput, { target: { files: [nonImage, ...images] } });
+
+    expect(toastWarningMock).toHaveBeenCalledWith(
+      "Only image files are allowed.",
+    );
+    expect(toastWarningMock).toHaveBeenCalledWith(
+      "Only the first 5 images were added.",
+    );
+    expect(screen.getByText("5/5 images")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add images (5/5)" }),
+    ).toBeDisabled();
+
+    toastWarningMock.mockClear();
+    fireEvent.change(fileInput, { target: { files: [images[0]] } });
+    expect(toastWarningMock).toHaveBeenCalledWith(
+      "You can upload up to 5 images.",
+    );
+  });
+
+  it("shows an error and skips createThread when image upload fails", async () => {
+    startUploadMock.mockResolvedValue(undefined);
+
+    const { container } = render(<ThreadComposer />);
+    const fileInput = container.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    const file = new File(["img"], "fail.png", { type: "image/png" });
+
+    fireEvent.change(fileInput, { target: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Failed to upload images. Please try again.",
+    );
+    expect(toastErrorMock).toHaveBeenCalledWith(
+      "Failed to upload images. Please try again.",
+    );
+    expect(createThreadMock).not.toHaveBeenCalled();
   });
 });

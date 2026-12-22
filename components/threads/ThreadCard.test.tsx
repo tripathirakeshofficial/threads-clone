@@ -22,10 +22,12 @@ vi.mock("next/image", () => ({
   default: ({
     src,
     alt,
+    fill: _fill,
     ...props
   }: {
     src: string;
     alt: string;
+    fill?: boolean;
     [key: string]: unknown;
   }) => <img src={src} alt={alt} {...props} />,
 }));
@@ -111,6 +113,7 @@ describe("components/threads/ThreadCard", () => {
     publicId: "pub_123",
     isReply: false,
     text: "Hello Threads!",
+    media: [],
     createdAt,
     authorId: "user_author",
     currentUserId: "user_viewer",
@@ -207,6 +210,46 @@ describe("components/threads/ThreadCard", () => {
       "/assets/profile.svg",
     );
     expect(screen.getByText("5m")).not.toHaveAttribute("datetime");
+  });
+
+  it("renders an image-only root thread with a single attachment", () => {
+    render(
+      <ThreadCard
+        {...baseProps}
+        text=""
+        media={[{ url: "https://abc.ufs.sh/f/one.png", key: "k1" }]}
+      />,
+    );
+
+    const attachment = screen.getByAltText("Thread attachment 1 by Alice");
+    expect(attachment).toHaveAttribute("src", "https://abc.ufs.sh/f/one.png");
+    expect(attachment.closest("a")).toHaveAttribute(
+      "href",
+      "/@alice/thread/pub_123",
+    );
+  });
+
+  it("renders multiple attachments in a grid for root threads and replies", () => {
+    const media = [
+      { url: "https://abc.ufs.sh/f/one.png", key: "k1" },
+      { url: "https://abc.ufs.sh/f/two.png", key: "k2" },
+    ];
+
+    const { rerender } = render(<ThreadCard {...baseProps} media={media} />);
+
+    expect(screen.getByAltText("Thread attachment 1 by Alice")).toHaveAttribute(
+      "src",
+      "https://abc.ufs.sh/f/one.png",
+    );
+    expect(screen.getByAltText("Thread attachment 2 by Alice")).toHaveAttribute(
+      "src",
+      "https://abc.ufs.sh/f/two.png",
+    );
+
+    rerender(<ThreadCard {...baseProps} isReply media={media} />);
+
+    const replyImg = screen.getByAltText("Thread attachment 1 by Alice");
+    expect(replyImg.closest("a")).toBeNull();
   });
 
   it("disables the like button with guest label when currentUserId is empty", () => {
