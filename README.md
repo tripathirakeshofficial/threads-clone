@@ -2,23 +2,23 @@
 
 A full-stack social media application inspired by Threads, built with Next.js 16, React 19, TypeScript, Tailwind CSS v4, Clerk, and MongoDB.
 
-The project focuses on building a maintainable social platform with authentication, user profiles, text-based threads, replies, social interactions, unified search, and communities.
+The project focuses on building a maintainable social platform with authentication, user profiles, text and image threads, replies, social interactions, unified search, and communities.
 
 **Repository:** [threads-clone](https://github.com/tripathirakeshofficial/threads-clone)
 
 ## Current Status
 
-Authentication, user onboarding, thread creation, feed rendering, public user profiles, guest profile access, thread details, replies, thread and reply deletion, like interactions, unified search, and communities are implemented.
+Authentication, user onboarding, thread creation (text and media), feed rendering, public user profiles, guest profile access, thread details, replies and reply previews, thread and reply deletion with media cleanup, like interactions, unified search, communities, community threads, and member role management are implemented.
 
 Search supports people, usernames, and threads through a dedicated search page and autocomplete. Results include relevance-based ranking for the combined Top view, category-specific filtering, pagination, and validated server-side search requests.
 
-Communities support discovery, creation, editing, public and private visibility, join requests, role-based access, and a searchable, paginated member directory.
+Communities support discovery, creation, editing, public and private visibility, join requests with role assignment, role-based moderation and member role management, a searchable paginated member directory, and isolated community threads with membership gating.
 
-Thread and profile navigation use public URLs based on usernames and cryptographically generated public IDs. Guests can view public profiles and threads, while authenticated profile owners can create and manage their own threads. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
+Thread and profile navigation use public URLs based on usernames and cryptographically generated public IDs. Guests can view public profiles and threads, while authenticated profile owners and active community members can create and manage threads. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
 
-The repository includes an automated Vitest test suite covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**89 test files, 638 tests** passing, with **99.89% line coverage** and **100% function coverage** across the configured scope).
+The repository includes an automated Vitest test suite covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**89 test files, 676 tests** passing, with **99.8% line coverage** and **100% function coverage** across the configured scope).
 
-Development is ongoing, with community threads, media enhancements, feed pagination, and real-time updates planned.
+Development is ongoing, with mentions, hashtags, feed pagination, and real-time updates planned.
 
 ## Features
 
@@ -29,12 +29,12 @@ Development is ongoing, with community threads, media enhancements, feed paginat
 - User profiles with name, username, bio, and profile image.
 - Public username-based profile URLs and guest profile access.
 - Display profile information, top-level threads, and thread counts.
-- Show the thread composer only to the profile owner.
-- Create text-based threads (maximum 500 characters) and view the chronological home feed.
+- Show the thread composer only to the profile owner (and to active members inside communities).
+- Create text and image threads (maximum 500 characters, UploadThing media attachments) and view the chronological home feed.
 - Open individual threads using public URLs (`/@username/thread/:publicId`).
-- Reply to existing threads and display replies in chronological order.
-- Delete your own threads and replies with ownership verification and lazy-loaded confirmation dialogs.
-- Atomically delete all descendant replies and associated likes in a MongoDB transaction when a parent thread is deleted.
+- Reply to existing threads, display replies in chronological order, and show reply counts with newest-reply previews ("View all X replies") on feed cards.
+- Delete your own threads and replies (or moderate community posts as an owner, admin, or moderator) with lazy-loaded confirmation dialogs.
+- Atomically delete all descendant replies, associated likes, and UploadThing media files in a MongoDB transaction when a parent thread is deleted.
 - Delete individual replies while preserving their parent thread and sibling replies.
 - Like and unlike threads with live like counts and guest read-only visibility.
 - Dynamic profile navigation and context-aware active navigation.
@@ -45,8 +45,9 @@ Development is ongoing, with community threads, media enhancements, feed paginat
 - Communities discovery with debounced search and pagination.
 - Create and edit communities with public/private visibility, descriptions, rules, and banner images.
 - Join public communities, request to join private communities, and leave communities with confirmation dialogs.
-- Manage pending join requests for private communities (owner/admin authorization).
-- Searchable, paginated community member directory with owner pinning and role badges.
+- Manage pending join requests for private communities with role assignment (`Member`, `Moderator`, `Admin`) by owners and admins.
+- Searchable, paginated community member directory with owner pinning, role badges, and inline role promotion/demotion (`Admin`, `Moderator`, `Member`) for owners and admins.
+- Community threads with private-community access gating, non-member reply prompts, community badges on thread detail pages, and global home feed isolation.
 - Responsive application layout with navigation, sidebars, and modular custom hooks.
 - Automated unit, route, and component test suite built with Vitest, React Testing Library, and V8 coverage reporting.
 
@@ -86,20 +87,20 @@ Public IDs are generated using Node.js cryptographic random bytes and stored wit
 
 ## Tech Stack
 
-| Technology            | Purpose                                         |
-| --------------------- | ----------------------------------------------- |
-| Next.js 16            | React framework, Turbopack, and App Router      |
-| React 19              | UI development                                  |
-| TypeScript            | Static typing                                   |
-| Tailwind CSS v4       | Styling                                         |
-| Clerk                 | Authentication                                  |
-| MongoDB Atlas         | Database hosting                                |
-| Mongoose              | MongoDB object modeling                         |
-| UploadThing           | Image uploads (profile avatars & banners)       |
-| Zod                   | Input validation                                |
-| React Hook Form       | Form management                                 |
-| Vitest                | Unit, route, and component testing (V8 coverage)|
-| React Testing Library | Component and hook interaction testing          |
+| Technology            | Purpose                                               |
+| --------------------- | ----------------------------------------------------- |
+| Next.js 16            | React framework, Turbopack, and App Router            |
+| React 19              | UI development                                        |
+| TypeScript            | Static typing                                         |
+| Tailwind CSS v4       | Styling                                               |
+| Clerk                 | Authentication                                        |
+| MongoDB Atlas         | Database hosting                                      |
+| Mongoose              | MongoDB object modeling                               |
+| UploadThing           | Image uploads (avatars, banners, and thread media)    |
+| Zod                   | Input validation                                      |
+| React Hook Form       | Form management                                       |
+| Vitest                | Unit, route, and component testing (V8 coverage)      |
+| React Testing Library | Component and hook interaction testing                |
 
 ## Project Structure
 
@@ -158,7 +159,7 @@ You will also need:
 
 - A MongoDB Atlas database.
 - A Clerk application.
-- An UploadThing account (for profile and community image uploads).
+- An UploadThing account (for profile, community, and thread image uploads).
 
 ### Installation
 
@@ -233,11 +234,11 @@ npm run test:coverage
 **Latest test run:**
 
 - **Test files:** 89 passed (89)
-- **Tests:** 638 passed (638)
-- **Statements:** 99.78%
-- **Branches:** 99.45%
+- **Tests:** 676 passed (676)
+- **Statements:** 99.67%
+- **Branches:** 97.80%
 - **Functions:** 100%
-- **Lines:** 99.89%
+- **Lines:** 99.80%
 
 The remaining uncovered lines are defensive/unreachable runtime guards (such as fallback checks behind Zod validation, disabled buttons, or guaranteed map initialization). Coverage reports are generated in `text`, `html`, and `lcov` formats.
 
@@ -246,7 +247,7 @@ The remaining uncovered lines are defensive/unreachable runtime guards (such as 
 The application uses five primary MongoDB models:
 
 - **User:** Stores the application's user profile and Clerk identity reference.
-- **Thread:** Stores standalone threads and replies.
+- **Thread:** Stores standalone threads, community threads, replies, and optional UploadThing media metadata (`url`, `key`).
 - **Like:** Stores user-to-thread like relationships.
 - **Community:** Stores community metadata, visibility, rules, banner image, owner reference, and status (member counts are derived from active `CommunityMember` records plus the owner).
 - **CommunityMember:** Stores community memberships, roles (`admin`, `moderator`, `member`), and membership status (`active`, `pending`, `banned`).
@@ -261,9 +262,10 @@ Each thread contains:
 - `parentId`: Reference to the parent thread, or `null` for a standalone thread.
 - `communityId`: Reference to the associated community, or `null` for global threads.
 - `text`: Thread content.
+- `media`: Array of uploaded image attachments (`{ url, key }`).
 - `createdAt` and `updatedAt`: Timestamps.
 
-Replies use `parentId` to reference their parent thread. Deleting a top-level thread atomically removes all descendant replies and associated likes within a MongoDB transaction.
+Replies use `parentId` to reference their parent thread. Deleting a top-level thread atomically removes all descendant replies and associated likes within a MongoDB transaction and cleans up associated UploadThing media files.
 
 ## Development Roadmap
 
@@ -274,10 +276,10 @@ The project is being developed incrementally:
 3. Public thread URL architecture and social interactions.
 4. Public user profiles and guest access.
 5. Communities foundation, membership, join requests, and member directory.
-6. Community threads, media, mentions, and hashtags.
-7. Feed pagination and performance improvements.
-8. Real-time updates and notifications.
-9. Moderation and additional edge-case handling.
+6. Thread media uploads, community threads, reply summaries, and member role management.
+7. Mentions and hashtags.
+8. Feed pagination and performance improvements.
+9. Real-time updates and notifications.
 
 ## License
 
