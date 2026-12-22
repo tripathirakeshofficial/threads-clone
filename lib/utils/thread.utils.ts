@@ -6,6 +6,7 @@ import {
   getLikeCounts,
   getLikedThreadIds,
 } from "@/database/actions/like.actions";
+import type { IThreadMedia } from "@/database/models/thread.model";
 
 interface ThreadAuthor {
   _id: unknown;
@@ -18,6 +19,7 @@ interface ThreadInput {
   _id: unknown;
   publicId: string;
   text: string;
+  media?: IThreadMedia[];
   createdAt: Date;
   parentId: Types.ObjectId | null;
   author: ThreadAuthor | null;
@@ -28,6 +30,7 @@ export interface ThreadCardData {
   publicId: string;
   isReply: boolean;
   text: string;
+  media: IThreadMedia[];
   createdAt: Date;
   authorId: string;
   currentUserId: string;
@@ -77,6 +80,10 @@ export async function buildThreadCardData(
       publicId: thread.publicId,
       isReply: thread.parentId !== null,
       text: thread.text,
+      media: (thread.media ?? []).map((item) => ({
+        url: item.url,
+        key: item.key,
+      })),
       createdAt: thread.createdAt,
       authorId: String(thread.author._id),
       currentUserId: currentUserIdString,

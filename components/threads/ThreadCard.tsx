@@ -15,11 +15,17 @@ const DeleteThreadDialog = dynamic(
   { ssr: false },
 );
 
+export interface ThreadCardMedia {
+  url: string;
+  key: string;
+}
+
 interface ThreadCardProps {
   id: string;
   publicId: string;
   isReply: boolean;
   text: string;
+  media?: ThreadCardMedia[];
   createdAt: Date | string;
   authorId: string;
   currentUserId: string;
@@ -37,6 +43,7 @@ const ThreadCard = ({
   publicId,
   isReply,
   text,
+  media = [],
   createdAt,
   authorId,
   currentUserId,
@@ -85,6 +92,34 @@ const ThreadCard = ({
     setErrorMessage("");
     setIsDeleteDialogOpen(false);
   };
+
+  const hasText = Boolean(text && text.trim().length > 0);
+  const hasMedia = media.length > 0;
+
+  const mediaGrid = hasMedia ? (
+    <div
+      className={`mt-2 grid gap-2 ${
+        media.length === 1 ? "grid-cols-1" : "grid-cols-2"
+      }`}
+    >
+      {media.map((item, index) => (
+        <div
+          key={item.key || item.url}
+          className="relative overflow-hidden rounded-xl border border-gray-800 bg-dark-3"
+        >
+          <Image
+            src={item.url}
+            alt={`Thread attachment ${index + 1} by ${author.name}`}
+            width={800}
+            height={600}
+            className={`w-full object-cover ${
+              media.length === 1 ? "max-h-96" : "h-48"
+            }`}
+          />
+        </div>
+      ))}
+    </div>
+  ) : null;
 
   return (
     <>
@@ -135,13 +170,26 @@ const ThreadCard = ({
             )}
           </div>
 
-          {isReply ? (
-            <p className="thread-card_text">{text}</p>
-          ) : (
-            <Link href={threadUrl} className="thread-card_text hover:underline">
-              {text}
-            </Link>
-          )}
+          {hasText &&
+            (isReply ? (
+              <p className="thread-card_text">{text}</p>
+            ) : (
+              <Link
+                href={threadUrl}
+                className="thread-card_text hover:underline"
+              >
+                {text}
+              </Link>
+            ))}
+
+          {hasMedia &&
+            (isReply ? (
+              mediaGrid
+            ) : (
+              <Link href={threadUrl} className="block">
+                {mediaGrid}
+              </Link>
+            ))}
 
           <div className="mt-3 flex items-center gap-2">
             <button

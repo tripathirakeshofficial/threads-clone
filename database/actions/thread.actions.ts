@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 
 import connectToDatabase from "@/database";
 import Like from "@/database/models/like.model";
-import Thread from "@/database/models/thread.model";
+import Thread, { type IThreadMedia } from "@/database/models/thread.model";
 
 export {
   searchThreads,
@@ -20,6 +20,7 @@ export interface ThreadRecord {
   _id: Types.ObjectId;
   publicId: string;
   text: string;
+  media?: IThreadMedia[];
   createdAt: Date;
   updatedAt: Date;
   parentId: Types.ObjectId | null;
@@ -87,6 +88,7 @@ async function collectDescendantThreadIds(
 // Create a thread or reply using the authenticated user's MongoDB ID.
 export async function createThread(data: {
   text: string;
+  media?: IThreadMedia[];
   authorId: Types.ObjectId;
   parentId?: Types.ObjectId | null;
 }) {
@@ -98,6 +100,7 @@ export async function createThread(data: {
       return await Thread.create({
         publicId: randomBytes(12).toString("base64url"),
         text: data.text,
+        media: data.media ?? [],
         author: data.authorId,
         parentId: data.parentId ?? null,
       });
@@ -201,6 +204,7 @@ export async function deleteThread(threadId: Types.ObjectId) {
   const session = await mongoose.startSession();
 
   let deletedCount = 0;
+  let deletedMediaKeys: string[] = [];
 
   try {
     await session.withTransaction(async () => {
@@ -223,6 +227,19 @@ export async function deleteThread(threadId: Types.ObjectId) {
           ? await collectDescendantThreadIds(target._id, session)
           : [target._id];
 
+      // Collect UploadThing file keys from all threads being deleted.
+      const threadsWithMedia = await Thread.find({
+        _id: { $in: threadIds },
+        "media.0": { $exists: true },
+      })
+        .select("media.key")
+        .session(session)
+        .lean<{ media?: { key: string }[] }[]>();
+
+      deletedMediaKeys = threadsWithMedia.flatMap((t) =>
+        (t.media ?? []).map((item) => item.key).filter(Boolean),
+      );
+
       await Like.deleteMany({ threadId: { $in: threadIds } }, { session });
 
       const result = await Thread.deleteMany(
@@ -233,7 +250,7 @@ export async function deleteThread(threadId: Types.ObjectId) {
       deletedCount = result.deletedCount;
     });
 
-    return { deletedCount };
+    return { deletedCount, deletedMediaKeys };
   } finally {
     await session.endSession();
   }

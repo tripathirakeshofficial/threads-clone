@@ -3,6 +3,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { Types } from "mongoose";
 import { revalidatePath } from "next/cache";
+import { UTApi } from "uploadthing/server";
 
 import {
   createThread as createThreadInDatabase,
@@ -28,7 +29,9 @@ export async function createThread(values: unknown) {
   if (!validationResult.success) {
     return {
       success: false,
-      message: "Invalid thread information. Please check your text.",
+      message:
+        validationResult.error.issues[0]?.message ||
+        "Invalid thread information. Please check your text or images.",
     };
   }
 
@@ -42,7 +45,7 @@ export async function createThread(values: unknown) {
       };
     }
 
-    const { text, parentId } = validationResult.data;
+    const { text, media, parentId } = validationResult.data;
 
     if (parentId) {
       const parentThread = await getThreadById(parentId);
@@ -57,6 +60,7 @@ export async function createThread(values: unknown) {
 
     await createThreadInDatabase({
       text,
+      media,
       authorId: user._id,
       parentId: parentId ? new Types.ObjectId(parentId) : null,
     });
@@ -140,6 +144,19 @@ export async function deleteThread(threadId: unknown) {
         success: false,
         message: "Thread or reply not found or already deleted.",
       };
+    }
+
+    // Best-effort cleanup of associated UploadThing files after DB deletion succeeds.
+    if (result.deletedMediaKeys.length > 0) {
+      try {
+        const utapi = new UTApi();
+        await utapi.deleteFiles(result.deletedMediaKeys);
+      } catch (cleanupError) {
+        console.error(
+          "Failed to delete thread media from UploadThing:",
+          cleanupError,
+        );
+      }
     }
 
     // Refresh the feed and the relevant public detail page.

@@ -1,14 +1,38 @@
 import mongoose, { Schema, Types, type Document, type Model } from "mongoose";
 
+import { MAX_THREAD_IMAGES } from "@/lib/validations/thread";
+
+export interface IThreadMedia {
+  url: string;
+  key: string;
+}
+
 export interface IThread extends Document {
   publicId: string;
   text: string;
   author: Types.ObjectId;
   parentId: Types.ObjectId | null;
   communityId: Types.ObjectId | null;
+  media: IThreadMedia[];
   createdAt: Date;
   updatedAt: Date;
 }
+
+const ThreadMediaSchema = new Schema<IThreadMedia>(
+  {
+    url: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    key: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+  },
+  { _id: false },
+);
 
 const ThreadSchema = new Schema<IThread>(
   {
@@ -20,7 +44,7 @@ const ThreadSchema = new Schema<IThread>(
     },
     text: {
       type: String,
-      required: true,
+      default: "",
       trim: true,
       maxlength: 500,
     },
@@ -39,11 +63,29 @@ const ThreadSchema = new Schema<IThread>(
       ref: "Community",
       default: null,
     },
+    media: {
+      type: [ThreadMediaSchema],
+      default: [],
+      validate: {
+        validator: (items: IThreadMedia[]) => items.length <= MAX_THREAD_IMAGES,
+        message: `A thread can contain at most ${MAX_THREAD_IMAGES} images.`,
+      },
+    },
   },
   {
     timestamps: true,
   },
 );
+
+// Require either non-empty text or at least one image.
+ThreadSchema.pre("validate", function () {
+  const hasText = Boolean(this.text && this.text.trim().length > 0);
+  const hasMedia = Array.isArray(this.media) && this.media.length > 0;
+
+  if (!hasText && !hasMedia) {
+    this.invalidate("text", "Thread must include text or at least one image.");
+  }
+});
 
 // Enforce unique public identifiers for threads and replies.
 ThreadSchema.index({ publicId: 1 }, { unique: true });

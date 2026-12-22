@@ -25,9 +25,35 @@ describe("database/models/thread.model", () => {
     await expect(doc.validate()).resolves.toBeUndefined();
     expect(doc.publicId).toBe("th_123");
     expect(doc.text).toBe("Hello world");
+    expect(doc.media).toEqual([]);
     expect(doc.author.equals(authorId)).toBe(true);
     expect(doc.parentId).toBeNull();
     expect(doc.communityId).toBeNull();
+  });
+
+  it("accepts an image-only thread and rejects more than 5 images", async () => {
+    const authorId = new Types.ObjectId();
+
+    const imageOnly = new Thread({
+      publicId: "th_img_1",
+      text: "",
+      media: [{ url: "https://utfs.io/f/img1.png", key: "img1" }],
+      author: authorId,
+    });
+    await expect(imageOnly.validate()).resolves.toBeUndefined();
+
+    const tooManyImages = await getValidationError(
+      new Thread({
+        publicId: "th_img_6",
+        text: "",
+        media: Array.from({ length: 6 }, (_, i) => ({
+          url: `https://utfs.io/f/img${i}.png`,
+          key: `img${i}`,
+        })),
+        author: authorId,
+      }),
+    );
+    expect(tooManyImages?.errors.media?.kind).toBe("user defined");
   });
 
   it("accepts a valid reply belonging to a parent thread and community", async () => {
@@ -51,7 +77,7 @@ describe("database/models/thread.model", () => {
   it("enforces required fields and text maxlength", async () => {
     const missing = await getValidationError(new Thread({}));
     expect(missing?.errors.publicId?.kind).toBe("required");
-    expect(missing?.errors.text?.kind).toBe("required");
+    expect(missing?.errors.text?.kind).toBe("user defined");
     expect(missing?.errors.author?.kind).toBe("required");
 
     const tooLong = await getValidationError(
