@@ -3,7 +3,9 @@ import "server-only";
 import { Types, type PipelineStage } from "mongoose";
 
 import connectToDatabase from "@/database";
-import CommunityMember from "@/database/models/community-member.model";
+import CommunityMember, {
+  type CommunityMemberRole,
+} from "@/database/models/community-member.model";
 import User from "@/database/models/user.model";
 
 const MAX_PAGE = 1000;
@@ -217,4 +219,28 @@ export const getCommunityMemberDirectory = async (
     limit: normalizedLimit,
     totalPages: Math.ceil(total / normalizedLimit),
   };
+};
+
+// Update an active Community member's role.
+export const updateCommunityMemberRole = async (
+  communityId: Types.ObjectId,
+  targetUserId: Types.ObjectId,
+  role: CommunityMemberRole,
+) => {
+  await connectToDatabase();
+
+  return CommunityMember.findOneAndUpdate(
+    {
+      communityId,
+      userId: targetUserId,
+      status: "active",
+    },
+    {
+      $set: { role },
+    },
+    {
+      new: true,
+      runValidators: true,
+    },
+  ).lean();
 };

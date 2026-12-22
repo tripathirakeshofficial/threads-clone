@@ -5,6 +5,8 @@ import { Types } from "mongoose";
 import { revalidatePath } from "next/cache";
 import { UTApi } from "uploadthing/server";
 
+import { getCommunityById } from "@/database/actions/community.actions";
+import { getCommunityMembership } from "@/database/actions/community-membership.actions";
 import {
   createThread as createThreadInDatabase,
   deleteThread as deleteThreadInDatabase,
@@ -45,7 +47,11 @@ export async function createThread(values: unknown) {
       };
     }
 
-    const { text, media, parentId } = validationResult.data;
+    const { text, media, parentId, communityId } = validationResult.data;
+
+    let effectiveCommunityId: Types.ObjectId | null = communityId
+      ? new Types.ObjectId(communityId)
+      : null;
 
     if (parentId) {
       const parentThread = await getThreadById(parentId);
@@ -56,6 +62,43 @@ export async function createThread(values: unknown) {
           message: "The thread you're replying to no longer exists.",
         };
       }
+
+      // Replies always inherit their parent thread's community.
+      effectiveCommunityId = parentThread.communityId ?? null;
+    }
+
+    let communityPublicId: string | null = null;
+
+    if (effectiveCommunityId) {
+      const community = await getCommunityById(effectiveCommunityId);
+
+      if (!community) {
+        return {
+          success: false,
+          message: "Community not found.",
+        };
+      }
+
+      const isOwner =
+        community.ownerId !== null &&
+        String(community.ownerId._id) === String(user._id);
+
+      if (!isOwner) {
+        const membership = (await getCommunityMembership(
+          community._id,
+          user._id,
+        )) as { status: string; role: string } | null;
+
+        if (membership?.status !== "active") {
+          return {
+            success: false,
+            message:
+              "Only active community members can post or reply in this community.",
+          };
+        }
+      }
+
+      communityPublicId = community.publicId;
     }
 
     await createThreadInDatabase({
@@ -63,9 +106,14 @@ export async function createThread(values: unknown) {
       media,
       authorId: user._id,
       parentId: parentId ? new Types.ObjectId(parentId) : null,
+      communityId: effectiveCommunityId,
     });
 
     revalidatePath("/");
+
+    if (communityPublicId) {
+      revalidatePath(`/communities/${communityPublicId}`);
+    }
 
     if (parentId) {
       revalidatePath(`/thread/${parentId}`);
@@ -85,7 +133,7 @@ export async function createThread(values: unknown) {
   }
 }
 
-// Delete a thread or reply only when it belongs to the authenticated user.
+// Delete a thread or reply when owned by the user or moderated by a community owner/admin/moderator.
 export async function deleteThread(threadId: unknown) {
   const { userId } = await auth();
 
@@ -122,7 +170,35 @@ export async function deleteThread(threadId: unknown) {
       };
     }
 
-    if (!thread.author || String(thread.author._id) !== String(user._id)) {
+    const isAuthor =
+      thread.author !== null && String(thread.author._id) === String(user._id);
+
+    const community = thread.communityId
+      ? await getCommunityById(thread.communityId)
+      : null;
+
+    let canModerateCommunityThread = false;
+
+    if (!isAuthor && community) {
+      const isCommunityOwner =
+        community.ownerId !== null &&
+        String(community.ownerId._id) === String(user._id);
+
+      if (isCommunityOwner) {
+        canModerateCommunityThread = true;
+      } else {
+        const membership = (await getCommunityMembership(
+          community._id,
+          user._id,
+        )) as { status: string; role: string } | null;
+
+        canModerateCommunityThread =
+          membership?.status === "active" &&
+          (membership.role === "admin" || membership.role === "moderator");
+      }
+    }
+
+    if (!isAuthor && !canModerateCommunityThread) {
       return {
         success: false,
         message: "You can only delete your own threads and replies.",
@@ -159,8 +235,12 @@ export async function deleteThread(threadId: unknown) {
       }
     }
 
-    // Refresh the feed and the relevant public detail page.
+    // Refresh the feed, community page (if applicable), and relevant public detail page.
     revalidatePath("/");
+
+    if (community) {
+      revalidatePath(`/communities/${community.publicId}`);
+    }
 
     if (isReply) {
       if (parentThread?.author) {
@@ -168,7 +248,7 @@ export async function deleteThread(threadId: unknown) {
           `/@${parentThread.author.username}/thread/${parentThread.publicId}`,
         );
       }
-    } else {
+    } else if (thread.author) {
       revalidatePath(`/@${thread.author.username}/thread/${thread.publicId}`);
     }
 

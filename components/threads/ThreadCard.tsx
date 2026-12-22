@@ -1,5 +1,6 @@
 "use client";
 
+import { MessageCircle } from "lucide-react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
@@ -20,6 +21,22 @@ export interface ThreadCardMedia {
   key: string;
 }
 
+export interface ThreadCardCommunity {
+  publicId: string;
+  name: string;
+}
+
+export interface ThreadCardLatestReply {
+  id: string;
+  text: string;
+  hasMedia: boolean;
+  author: {
+    name: string;
+    username: string;
+    image: string;
+  };
+}
+
 interface ThreadCardProps {
   id: string;
   publicId: string;
@@ -29,8 +46,12 @@ interface ThreadCardProps {
   createdAt: Date | string;
   authorId: string;
   currentUserId: string;
+  canDelete?: boolean;
+  community?: ThreadCardCommunity | null;
   likeCount: number;
   isLiked: boolean;
+  replyCount?: number;
+  latestReply?: ThreadCardLatestReply | null;
   author: {
     name: string;
     username: string;
@@ -47,14 +68,19 @@ const ThreadCard = ({
   createdAt,
   authorId,
   currentUserId,
+  canDelete = false,
+  community = null,
   likeCount: initialLikeCount,
   isLiked: initialIsLiked,
+  replyCount = 0,
+  latestReply = null,
   author,
 }: ThreadCardProps) => {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
 
   const avatar = author.image || "/assets/profile.svg";
   const isOwner = Boolean(currentUserId) && authorId === currentUserId;
+  const showDelete = isOwner || canDelete;
   const isGuest = !currentUserId;
   const profileUrl = `/@${author.username}`;
   const threadUrl = `${profileUrl}/thread/${publicId}`;
@@ -157,7 +183,16 @@ const ThreadCard = ({
               {formatRelativeTime(createdAt)}
             </time>
 
-            {isOwner && (
+            {community && (
+              <Link
+                href={`/communities/${community.publicId}`}
+                className="rounded-full bg-dark-3 px-2 py-0.5 text-xs text-light-2 transition hover:bg-dark-4"
+              >
+                {community.name}
+              </Link>
+            )}
+
+            {showDelete && (
               <Button
                 type="button"
                 variant="ghost"
@@ -191,7 +226,7 @@ const ThreadCard = ({
               </Link>
             ))}
 
-          <div className="mt-3 flex items-center gap-2">
+          <div className="mt-3 flex items-center gap-4">
             <button
               type="button"
               onClick={handleLike}
@@ -216,7 +251,45 @@ const ThreadCard = ({
               </span>
               <span>{likeCount}</span>
             </button>
+
+            {!isReply && (
+              <Link
+                href={threadUrl}
+                aria-label={`Reply to thread (${replyCount} ${replyCount === 1 ? "reply" : "replies"})`}
+                className="flex items-center gap-1 text-small-regular text-gray-500 transition-colors hover:text-light-1"
+              >
+                <MessageCircle className="size-4" aria-hidden="true" />
+                <span>{replyCount}</span>
+              </Link>
+            )}
           </div>
+
+          {!isReply && latestReply && (
+            <div className="mt-2.5 flex flex-col gap-1 border-l-2 border-dark-4 pl-3">
+              <p className="line-clamp-2 text-small-regular text-light-2">
+                <Link
+                  href={`/@${latestReply.author.username}`}
+                  className="mr-1.5 font-semibold text-light-1 hover:underline"
+                >
+                  @{latestReply.author.username}
+                </Link>
+                {latestReply.text.trim().length > 0
+                  ? latestReply.text
+                  : latestReply.hasMedia
+                    ? "Shared an image"
+                    : ""}
+              </p>
+
+              {replyCount > 1 && (
+                <Link
+                  href={threadUrl}
+                  className="text-xs text-gray-400 transition-colors hover:text-light-1 hover:underline"
+                >
+                  View all {replyCount} replies
+                </Link>
+              )}
+            </div>
+          )}
 
           {errorMessage && !isDeleteDialogOpen && (
             <p role="alert" className="text-small-regular text-red-500">

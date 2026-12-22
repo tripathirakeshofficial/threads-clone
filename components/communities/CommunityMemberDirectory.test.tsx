@@ -6,11 +6,13 @@ const {
   handleSearchChangeMock,
   handlePageChangeMock,
   handleRetryMock,
+  handleRoleChangeMock,
 } = vi.hoisted(() => ({
   useCommunityMemberDirectoryMock: vi.fn(),
   handleSearchChangeMock: vi.fn(),
   handlePageChangeMock: vi.fn(),
   handleRetryMock: vi.fn(),
+  handleRoleChangeMock: vi.fn(),
 }));
 
 vi.mock("next/image", () => ({
@@ -156,12 +158,16 @@ describe("components/communities/CommunityMemberDirectory", () => {
       total: 4,
       page: 1,
       totalPages: 2,
+      canManageRoles: false,
+      currentUserId: "user_4",
     },
     isLoading: false,
     error: "",
+    updatingUserId: null,
     handleSearchChange: handleSearchChangeMock,
     handlePageChange: handlePageChangeMock,
     handleRetry: handleRetryMock,
+    handleRoleChange: handleRoleChangeMock,
   };
 
   beforeEach(() => {
@@ -220,6 +226,42 @@ describe("components/communities/CommunityMemberDirectory", () => {
     expect(pagination).toHaveAttribute("data-loading", "false");
 
     expect(screen.getByText("4 members found")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  it("renders role selectors for editable members when canManageRoles is true and forwards changes", () => {
+    useCommunityMemberDirectoryMock.mockReturnValue({
+      ...defaultHookReturn,
+      updatingUserId: "user_3",
+      directoryData: {
+        ...defaultHookReturn.directoryData,
+        canManageRoles: true,
+        currentUserId: "user_2",
+      },
+    });
+
+    render(<CommunityMemberDirectory publicId="comm_123" />);
+
+    expect(
+      screen.queryByRole("combobox", { name: "Change role for Alice Owner" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: "Change role for Bob Admin" }),
+    ).not.toBeInTheDocument();
+
+    const carolSelect = screen.getByRole("combobox", {
+      name: "Change role for Carol Mod",
+    });
+    expect(carolSelect).toBeDisabled();
+
+    const danSelect = screen.getByRole("combobox", {
+      name: "Change role for Dan Member",
+    });
+    expect(danSelect).toBeEnabled();
+    expect(danSelect).toHaveValue("member");
+
+    fireEvent.change(danSelect, { target: { value: "moderator" } });
+    expect(handleRoleChangeMock).toHaveBeenCalledWith("user_4", "moderator");
   });
 
   it("forwards search change, submit, and pagination callbacks", () => {

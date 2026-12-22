@@ -8,6 +8,8 @@ const {
   getThreadByIdMock,
   createThreadInDbMock,
   deleteThreadInDbMock,
+  getCommunityByIdMock,
+  getCommunityMembershipMock,
   deleteFilesMock,
 } = vi.hoisted(() => ({
   authMock: vi.fn(),
@@ -16,6 +18,8 @@ const {
   getThreadByIdMock: vi.fn(),
   createThreadInDbMock: vi.fn(),
   deleteThreadInDbMock: vi.fn(),
+  getCommunityByIdMock: vi.fn(),
+  getCommunityMembershipMock: vi.fn(),
   deleteFilesMock: vi.fn(),
 }));
 
@@ -35,6 +39,14 @@ vi.mock("@/database/actions/thread.actions", () => ({
   getThreadById: getThreadByIdMock,
   createThread: createThreadInDbMock,
   deleteThread: deleteThreadInDbMock,
+}));
+
+vi.mock("@/database/actions/community.actions", () => ({
+  getCommunityById: getCommunityByIdMock,
+}));
+
+vi.mock("@/database/actions/community-membership.actions", () => ({
+  getCommunityMembership: getCommunityMembershipMock,
 }));
 
 vi.mock("uploadthing/server", () => ({
@@ -123,6 +135,7 @@ describe("lib/actions/thread.actions", () => {
         media: [],
         authorId: userId,
         parentId: null,
+        communityId: null,
       });
       expect(revalidatePathMock).toHaveBeenCalledTimes(1);
       expect(revalidatePathMock).toHaveBeenCalledWith("/");
@@ -148,6 +161,7 @@ describe("lib/actions/thread.actions", () => {
         media: [],
         authorId: userId,
         parentId: parentThreadId,
+        communityId: null,
       });
       expect(revalidatePathMock).toHaveBeenCalledWith("/");
       expect(revalidatePathMock).toHaveBeenCalledWith(
@@ -156,6 +170,65 @@ describe("lib/actions/thread.actions", () => {
       expect(result).toEqual({
         success: true,
         message: "Reply created successfully.",
+      });
+    });
+
+    it("rejects community thread creation when user is not an active member", async () => {
+      const communityId = new Types.ObjectId();
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getCommunityByIdMock.mockResolvedValue({
+        _id: communityId,
+        publicId: "comm_1",
+        ownerId: { _id: otherUserId },
+      });
+      getCommunityMembershipMock.mockResolvedValue(null);
+
+      const result = await createThread({
+        text: "Hello community",
+        communityId: communityId.toString(),
+      });
+
+      expect(result).toEqual({
+        success: false,
+        message:
+          "Only active community members can post or reply in this community.",
+      });
+      expect(createThreadInDbMock).not.toHaveBeenCalled();
+    });
+
+    it("creates a community thread for an active member and revalidates community path", async () => {
+      const communityId = new Types.ObjectId();
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getCommunityByIdMock.mockResolvedValue({
+        _id: communityId,
+        publicId: "comm_1",
+        ownerId: { _id: otherUserId },
+      });
+      getCommunityMembershipMock.mockResolvedValue({
+        status: "active",
+        role: "member",
+      });
+      createThreadInDbMock.mockResolvedValue({ _id: threadId });
+
+      const result = await createThread({
+        text: "Community post",
+        communityId: communityId.toString(),
+      });
+
+      expect(createThreadInDbMock).toHaveBeenCalledWith({
+        text: "Community post",
+        media: [],
+        authorId: userId,
+        parentId: null,
+        communityId,
+      });
+      expect(revalidatePathMock).toHaveBeenCalledWith("/");
+      expect(revalidatePathMock).toHaveBeenCalledWith("/communities/comm_1");
+      expect(result).toEqual({
+        success: true,
+        message: "Thread created successfully.",
       });
     });
 
@@ -265,6 +338,41 @@ describe("lib/actions/thread.actions", () => {
       expect(deleteFilesMock).not.toHaveBeenCalled();
       expect(revalidatePathMock).toHaveBeenCalledWith("/");
       expect(revalidatePathMock).toHaveBeenCalledWith("/@alice/thread/pub_1");
+      expect(result).toEqual({
+        success: true,
+        message: "Thread deleted successfully.",
+      });
+    });
+
+    it("allows a community moderator to delete another member's community thread", async () => {
+      const communityId = new Types.ObjectId();
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getThreadByIdMock.mockResolvedValue({
+        _id: threadId,
+        publicId: "pub_comm_1",
+        author: { _id: otherUserId, username: "bob" },
+        parentId: null,
+        communityId,
+      });
+      getCommunityByIdMock.mockResolvedValue({
+        _id: communityId,
+        publicId: "comm_1",
+        ownerId: { _id: otherUserId },
+      });
+      getCommunityMembershipMock.mockResolvedValue({
+        status: "active",
+        role: "moderator",
+      });
+      deleteThreadInDbMock.mockResolvedValue({
+        deletedCount: 1,
+        deletedMediaKeys: [],
+      });
+
+      const result = await deleteThread(threadId.toString());
+
+      expect(deleteThreadInDbMock).toHaveBeenCalledWith(threadId);
+      expect(revalidatePathMock).toHaveBeenCalledWith("/communities/comm_1");
       expect(result).toEqual({
         success: true,
         message: "Thread deleted successfully.",

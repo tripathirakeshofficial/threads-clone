@@ -7,12 +7,16 @@ const {
   userSelectMock,
   userLeanMock,
   memberAggregateMock,
+  memberFindOneAndUpdateMock,
+  memberUpdateLeanMock,
 } = vi.hoisted(() => ({
   connectToDatabaseMock: vi.fn(),
   userFindOneMock: vi.fn(),
   userSelectMock: vi.fn(),
   userLeanMock: vi.fn(),
   memberAggregateMock: vi.fn(),
+  memberFindOneAndUpdateMock: vi.fn(),
+  memberUpdateLeanMock: vi.fn(),
 }));
 
 vi.mock("@/database", () => ({
@@ -29,10 +33,14 @@ vi.mock("@/database/models/user.model", () => ({
 vi.mock("@/database/models/community-member.model", () => ({
   default: {
     aggregate: memberAggregateMock,
+    findOneAndUpdate: memberFindOneAndUpdateMock,
   },
 }));
 
-import { getCommunityMemberDirectory } from "@/database/actions/community-member-directory.actions";
+import {
+  getCommunityMemberDirectory,
+  updateCommunityMemberRole,
+} from "@/database/actions/community-member-directory.actions";
 
 describe("database/actions/community-member-directory.actions", () => {
   const communityId = new Types.ObjectId();
@@ -53,6 +61,7 @@ describe("database/actions/community-member-directory.actions", () => {
 
     userFindOneMock.mockReturnValue({ select: userSelectMock });
     userSelectMock.mockReturnValue({ lean: userLeanMock });
+    memberFindOneAndUpdateMock.mockReturnValue({ lean: memberUpdateLeanMock });
   });
 
   it("prepends the owner on page 1 and fetches limit - 1 active members", async () => {
@@ -311,6 +320,41 @@ describe("database/actions/community-member-directory.actions", () => {
     expect(clamped).toMatchObject({
       page: 1000,
       limit: 50,
+    });
+  });
+
+  describe("updateCommunityMemberRole", () => {
+    it("updates an active member's role with validators enabled", async () => {
+      const updated = {
+        communityId,
+        userId: memberId,
+        status: "active",
+        role: "moderator",
+      };
+      memberUpdateLeanMock.mockResolvedValue(updated);
+
+      const result = await updateCommunityMemberRole(
+        communityId,
+        memberId,
+        "moderator",
+      );
+
+      expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
+      expect(memberFindOneAndUpdateMock).toHaveBeenCalledWith(
+        {
+          communityId,
+          userId: memberId,
+          status: "active",
+        },
+        {
+          $set: { role: "moderator" },
+        },
+        {
+          new: true,
+          runValidators: true,
+        },
+      );
+      expect(result).toEqual(updated);
     });
   });
 });

@@ -1,12 +1,28 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { fetchCommunityMemberDirectoryMock } = vi.hoisted(() => ({
+const {
+  fetchCommunityMemberDirectoryMock,
+  updateCommunityMemberRoleMock,
+  toastSuccessMock,
+  toastErrorMock,
+} = vi.hoisted(() => ({
   fetchCommunityMemberDirectoryMock: vi.fn(),
+  updateCommunityMemberRoleMock: vi.fn(),
+  toastSuccessMock: vi.fn(),
+  toastErrorMock: vi.fn(),
 }));
 
 vi.mock("@/lib/actions/community-member-directory.actions", () => ({
   fetchCommunityMemberDirectory: fetchCommunityMemberDirectoryMock,
+  updateCommunityMemberRole: updateCommunityMemberRoleMock,
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    success: toastSuccessMock,
+    error: toastErrorMock,
+  },
 }));
 
 import {
@@ -166,7 +182,6 @@ describe("hooks/useCommunityMemberDirectory", () => {
       "",
     );
 
-    // Below MIN_SEARCH_LENGTH after trim -> does not refetch or enter searching state
     act(() => {
       result.current.handleSearchChange("  ab  ");
     });
@@ -179,7 +194,6 @@ describe("hooks/useCommunityMemberDirectory", () => {
     expect(fetchCommunityMemberDirectoryMock).toHaveBeenCalledTimes(1);
     expect(result.current.isSearching).toBe(false);
 
-    // Rapid typing resets debounce timer
     act(() => {
       result.current.handleSearchChange("  ali");
     });
@@ -209,7 +223,6 @@ describe("hooks/useCommunityMemberDirectory", () => {
     );
     expect(result.current.isSearching).toBe(true);
 
-    // Pagination and publicId changes preserve the active debounced search term
     act(() => {
       result.current.handlePageChange(2);
     });
@@ -234,7 +247,6 @@ describe("hooks/useCommunityMemberDirectory", () => {
       "alice",
     );
 
-    // Shortening below MIN_SEARCH_LENGTH resets page immediately and debounces back to empty query
     act(() => {
       result.current.handleSearchChange("al");
     });
@@ -406,7 +418,6 @@ describe("hooks/useCommunityMemberDirectory", () => {
     });
     expect(result.current.directoryData).toEqual(freshData);
 
-    // Late resolution from the superseded request is ignored
     await act(async () => {
       staleFirst.resolve({
         success: true,
@@ -416,7 +427,6 @@ describe("hooks/useCommunityMemberDirectory", () => {
     expect(result.current.directoryData).toEqual(freshData);
     expect(result.current.error).toBe("");
 
-    // Late rejection from another superseded request is ignored
     rerender({ publicId: "comm_3" });
     act(() => {
       result.current.handleRetry();
@@ -458,5 +468,47 @@ describe("hooks/useCommunityMemberDirectory", () => {
     await act(async () => {
       second.reject(new Error("Unmounted failure"));
     });
+  });
+
+  it("updates member role in state on success and shows toasts on failure or rejection", async () => {
+    updateCommunityMemberRoleMock
+      .mockResolvedValueOnce({ success: true, message: "Updated" })
+      .mockResolvedValueOnce({ success: false, message: "Not allowed." })
+      .mockRejectedValueOnce(new Error("Network error"));
+
+    const { result } = renderHook(() => useCommunityMemberDirectory("comm_1"));
+
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    await act(async () => {
+      await result.current.handleRoleChange("user_2", "moderator");
+    });
+
+    expect(updateCommunityMemberRoleMock).toHaveBeenCalledWith(
+      "comm_1",
+      "user_2",
+      "moderator",
+    );
+    expect(result.current.directoryData?.members[1].role).toBe("moderator");
+    expect(toastSuccessMock).toHaveBeenCalledWith("Member role updated.");
+    expect(result.current.updatingUserId).toBeNull();
+
+    await act(async () => {
+      await result.current.handleRoleChange("user_2", "admin");
+    });
+
+    expect(toastErrorMock).toHaveBeenCalledWith("Not allowed.");
+    expect(result.current.directoryData?.members[1].role).toBe("moderator");
+
+    await act(async () => {
+      await result.current.handleRoleChange("user_2", "member");
+    });
+
+    expect(toastErrorMock).toHaveBeenCalledWith(
+      "Unable to update member role. Please try again.",
+    );
+    expect(result.current.updatingUserId).toBeNull();
   });
 });

@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import type { AssignableMemberRole } from "@/hooks/useCommunityMemberDirectory";
 import {
   approveCommunityRequest,
   rejectCommunityRequest,
@@ -26,6 +27,12 @@ interface CommunityRequestActionsProps {
   applicantName: string;
 }
 
+const ROLE_OPTIONS: { value: AssignableMemberRole; label: string }[] = [
+  { value: "member", label: "Member" },
+  { value: "moderator", label: "Moderator" },
+  { value: "admin", label: "Admin" },
+];
+
 const CommunityRequestActions = ({
   publicId,
   applicantUserId,
@@ -34,10 +41,16 @@ const CommunityRequestActions = ({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [isRejectDialogOpen, setIsRejectDialogOpen] = useState(false);
+  const [selectedRole, setSelectedRole] =
+    useState<AssignableMemberRole>("member");
 
   const handleApprove = () => {
     startTransition(async () => {
-      const result = await approveCommunityRequest(publicId, applicantUserId);
+      const result = await approveCommunityRequest(
+        publicId,
+        applicantUserId,
+        selectedRole,
+      );
 
       if (!result.success) {
         toast.error(result.message);
@@ -66,6 +79,22 @@ const CommunityRequestActions = ({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
+      <select
+        aria-label={`Assign role for ${applicantName}`}
+        value={selectedRole}
+        disabled={isPending}
+        onChange={(event) =>
+          setSelectedRole(event.target.value as AssignableMemberRole)
+        }
+        className="rounded-full border border-dark-4 bg-dark-3 px-3 py-2 text-sm text-light-1 focus:border-primary-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {ROLE_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+
       <button
         type="button"
         onClick={handleApprove}

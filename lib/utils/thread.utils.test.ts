@@ -1,14 +1,20 @@
 import { Types } from "mongoose";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getLikeCountsMock, getLikedThreadIdsMock } = vi.hoisted(() => ({
-  getLikeCountsMock: vi.fn(),
-  getLikedThreadIdsMock: vi.fn(),
-}));
+const { getLikeCountsMock, getLikedThreadIdsMock, getReplySummariesMock } =
+  vi.hoisted(() => ({
+    getLikeCountsMock: vi.fn(),
+    getLikedThreadIdsMock: vi.fn(),
+    getReplySummariesMock: vi.fn(),
+  }));
 
 vi.mock("@/database/actions/like.actions", () => ({
   getLikeCounts: getLikeCountsMock,
   getLikedThreadIds: getLikedThreadIdsMock,
+}));
+
+vi.mock("@/database/actions/thread.actions", () => ({
+  getReplySummaries: getReplySummariesMock,
 }));
 
 import { buildThreadCardData } from "@/lib/utils/thread.utils";
@@ -23,9 +29,10 @@ describe("lib/utils/thread.utils", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    getReplySummariesMock.mockResolvedValue({});
   });
 
-  it("returns an empty array without querying likes when no valid threads exist", async () => {
+  it("returns an empty array without querying likes or replies when no valid threads exist", async () => {
     expect(await buildThreadCardData([], currentUserId)).toEqual([]);
 
     expect(
@@ -46,13 +53,31 @@ describe("lib/utils/thread.utils", () => {
 
     expect(getLikeCountsMock).not.toHaveBeenCalled();
     expect(getLikedThreadIdsMock).not.toHaveBeenCalled();
+    expect(getReplySummariesMock).not.toHaveBeenCalled();
   });
 
-  it("maps valid threads with like counts and liked state for an authenticated user", async () => {
+  it("maps valid threads with like counts, liked state, and reply summaries for an authenticated user", async () => {
+    const latestReply = {
+      id: replyThreadId.toString(),
+      text: "Latest reply text",
+      hasMedia: false,
+      author: {
+        name: "Bob",
+        username: "bob",
+        image: "https://img.clerk.com/bob.png",
+      },
+    };
+
     getLikeCountsMock.mockResolvedValue({
       [rootThreadId.toString()]: 5,
     });
     getLikedThreadIdsMock.mockResolvedValue([rootThreadId.toString()]);
+    getReplySummariesMock.mockResolvedValue({
+      [rootThreadId.toString()]: {
+        replyCount: 2,
+        latestReply,
+      },
+    });
 
     const result = await buildThreadCardData(
       [
@@ -103,6 +128,7 @@ describe("lib/utils/thread.utils", () => {
       rootThreadId,
       replyThreadId,
     ]);
+    expect(getReplySummariesMock).toHaveBeenCalledWith([rootThreadId]);
 
     expect(result).toEqual([
       {
@@ -116,6 +142,8 @@ describe("lib/utils/thread.utils", () => {
         currentUserId: currentUserId.toString(),
         likeCount: 5,
         isLiked: true,
+        replyCount: 2,
+        latestReply,
         author: {
           name: "Alice",
           username: "alice",
@@ -133,6 +161,8 @@ describe("lib/utils/thread.utils", () => {
         currentUserId: currentUserId.toString(),
         likeCount: 0,
         isLiked: false,
+        replyCount: 0,
+        latestReply: null,
         author: {
           name: "Alice",
           username: "alice",
@@ -168,10 +198,13 @@ describe("lib/utils/thread.utils", () => {
 
     expect(getLikeCountsMock).toHaveBeenCalledWith([rootThreadId]);
     expect(getLikedThreadIdsMock).not.toHaveBeenCalled();
+    expect(getReplySummariesMock).toHaveBeenCalledWith([rootThreadId]);
     expect(result[0]).toMatchObject({
       currentUserId: "",
       likeCount: 3,
       isLiked: false,
+      replyCount: 0,
+      latestReply: null,
       media: [],
     });
   });

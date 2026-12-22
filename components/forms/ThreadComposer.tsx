@@ -22,7 +22,15 @@ interface SelectedImage {
   previewUrl: string;
 }
 
-const ThreadComposer = () => {
+interface ThreadComposerProps {
+  communityId?: string;
+  placeholder?: string;
+}
+
+const ThreadComposer = ({
+  communityId,
+  placeholder = "What's happening?",
+}: ThreadComposerProps) => {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -123,7 +131,10 @@ const ThreadComposer = () => {
         }));
       }
 
-      const result = await createThread({ text, media });
+      const payload = communityId
+        ? { text, media, communityId }
+        : { text, media };
+      const result = await createThread(payload);
 
       if (!result.success) {
         setErrorMessage(result.message);
@@ -153,7 +164,7 @@ const ThreadComposer = () => {
           className="account-form_input min-h-28 resize-none rounded-xl pr-12 pb-10"
           value={text}
           onChange={(event) => setText(event.target.value)}
-          placeholder="What's happening?"
+          placeholder={placeholder}
           maxLength={500}
           rows={3}
           disabled={isSubmitting}

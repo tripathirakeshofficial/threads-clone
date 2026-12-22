@@ -52,9 +52,12 @@ describe("components/communities/CommunityRequestActions", () => {
     vi.clearAllMocks();
   });
 
-  it("renders Approve and Reject buttons with the dialog closed initially", () => {
+  it("renders role select, Approve, and Reject buttons with the dialog closed initially", () => {
     render(<CommunityRequestActions {...defaultProps} />);
 
+    expect(
+      screen.getByRole("combobox", { name: "Assign role for Alice" }),
+    ).toHaveValue("member");
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
     expect(
@@ -62,7 +65,7 @@ describe("components/communities/CommunityRequestActions", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("approves the request, shows a success toast, and refreshes the router", async () => {
+  it("approves the request with default member role, shows a success toast, and refreshes the router", async () => {
     approveCommunityRequestMock.mockResolvedValue({
       success: true,
       message: "Request approved.",
@@ -76,11 +79,37 @@ describe("components/communities/CommunityRequestActions", () => {
       expect(approveCommunityRequestMock).toHaveBeenCalledWith(
         "comm_123",
         "user_456",
+        "member",
       );
       expect(toastSuccessMock).toHaveBeenCalledWith("Request approved.");
       expect(refreshMock).toHaveBeenCalledTimes(1);
     });
     expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  it("approves the request with a selected moderator role", async () => {
+    approveCommunityRequestMock.mockResolvedValue({
+      success: true,
+      message: "Request approved.",
+    });
+
+    render(<CommunityRequestActions {...defaultProps} />);
+
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Assign role for Alice" }),
+      { target: { value: "moderator" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    await waitFor(() => {
+      expect(approveCommunityRequestMock).toHaveBeenCalledWith(
+        "comm_123",
+        "user_456",
+        "moderator",
+      );
+      expect(toastSuccessMock).toHaveBeenCalledWith("Request approved.");
+      expect(refreshMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("shows an error toast and does not refresh when approval fails", async () => {
@@ -100,7 +129,7 @@ describe("components/communities/CommunityRequestActions", () => {
     expect(refreshMock).not.toHaveBeenCalled();
   });
 
-  it("disables Approve and Reject while approval is pending", async () => {
+  it("disables role select, Approve, and Reject while approval is pending", async () => {
     let resolveApprove!: (value: { success: boolean; message: string }) => void;
     approveCommunityRequestMock.mockReturnValue(
       new Promise((resolve) => {
@@ -116,6 +145,9 @@ describe("components/communities/CommunityRequestActions", () => {
       name: "Please wait...",
     });
     expect(pendingButton).toBeDisabled();
+    expect(
+      screen.getByRole("combobox", { name: "Assign role for Alice" }),
+    ).toBeDisabled();
     expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
 
     await act(async () => {
