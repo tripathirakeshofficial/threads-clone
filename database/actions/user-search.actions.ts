@@ -128,6 +128,22 @@ const runPaginatedUserSearch = async (
   };
 };
 
+// Retrieve suggested public user profiles excluding the current user.
+export async function getSuggestedUsers(
+  currentUserId: IUser["_id"],
+  limit = 5,
+): Promise<SearchUserResult[]> {
+  const safeLimit = Math.min(Math.max(Math.trunc(limit) || 5, 1), 20);
+
+  await connectToDatabase();
+
+  return User.find({ _id: { $ne: currentUserId } })
+    .select("name username image")
+    .sort({ _id: -1 })
+    .limit(safeLimit)
+    .lean<SearchUserResult[]>();
+}
+
 // Search public user profiles by name or username.
 // Kept temporarily for compatibility with the existing search API.
 export async function searchUsers(

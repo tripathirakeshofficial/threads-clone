@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { communityTabs, profileTabs, sidebarLinks } from "@/constants";
+import { communityTabs, profileTabs, sidebarLinks } from "./index";
 
 describe("constants/index", () => {
   it("defines the expected sidebar navigation links", () => {
@@ -19,11 +19,6 @@ describe("constants/index", () => {
         imgURL: "/assets/heart.svg",
         route: "/activity",
         label: "Activity",
-      },
-      {
-        imgURL: "/assets/create.svg",
-        route: "/create-thread",
-        label: "Create Thread",
       },
       {
         imgURL: "/assets/community.svg",

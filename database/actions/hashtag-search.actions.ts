@@ -19,6 +19,44 @@ const escapeRegex = (value: string): string =>
 export const normalizeHashtagQuery = (value: string): string =>
   value.trim().replace(/^#/, "").toLowerCase();
 
+// Retrieve top hashtags across global top-level threads.
+export async function getTrendingHashtags(
+  limit = DEFAULT_HASHTAG_LIMIT,
+): Promise<HashtagSuggestion[]> {
+  const safeLimit = Math.min(
+    Math.max(Math.trunc(limit) || DEFAULT_HASHTAG_LIMIT, 1),
+    MAX_HASHTAG_LIMIT,
+  );
+
+  await connectToDatabase();
+
+  return Thread.aggregate<HashtagSuggestion>([
+    {
+      $match: {
+        parentId: null,
+        communityId: null,
+        hashtags: { $exists: true, $ne: [] },
+      },
+    },
+    { $unwind: "$hashtags" },
+    {
+      $group: {
+        _id: "$hashtags",
+        count: { $sum: 1 },
+      },
+    },
+    { $sort: { count: -1, _id: 1 } },
+    { $limit: safeLimit },
+    {
+      $project: {
+        _id: 0,
+        tag: "$_id",
+        count: 1,
+      },
+    },
+  ]);
+}
+
 // Suggest existing hashtags from global top-level threads matching a prefix,
 // ordered by usage count descending and alphabetically on ties.
 export async function searchHashtags(

@@ -16,14 +16,26 @@ const PublicLayout = async ({ children }: { children: ReactNode }) => {
     <>
       <Topbar />
 
-      <main className="flex flex-row">
+      <main
+        className={
+          user
+            ? "flex flex-col md:grid md:grid-cols-10 md:items-start xl:grid-cols-[240px_minmax(0,1fr)_280px]"
+            : "flex flex-col"
+        }
+      >
         {user && <LeftSidebar profileUrl={`/@${user.username}`} />}
 
-        <section className="main-container">
+        <section
+          className={
+            user
+              ? "main-container md:col-span-6 xl:col-span-1"
+              : "main-container"
+          }
+        >
           <div className="w-full max-w-4xl">{children}</div>
         </section>
 
-        <RightSidebar />
+        {user && <RightSidebar currentUserId={user._id} />}
       </main>
 
       {user && <Bottombar profileUrl={`/@${user.username}`} />}

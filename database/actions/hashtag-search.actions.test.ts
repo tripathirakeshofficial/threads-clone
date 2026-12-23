@@ -17,6 +17,7 @@ vi.mock("@/database/models/thread.model", () => ({
 
 import {
   DEFAULT_HASHTAG_LIMIT,
+  getTrendingHashtags,
   MAX_HASHTAG_LIMIT,
   MAX_HASHTAG_SEARCH_LENGTH,
   normalizeHashtagQuery,
@@ -34,6 +35,70 @@ describe("database/actions/hashtag-search.actions", () => {
       expect(normalizeHashtagQuery("  #NextJS  ")).toBe("nextjs");
       expect(normalizeHashtagQuery("React_19")).toBe("react_19");
       expect(normalizeHashtagQuery("##double")).toBe("#double");
+    });
+  });
+
+  describe("getTrendingHashtags", () => {
+    it("aggregates only global top-level thread hashtags and clamps limit", async () => {
+      const trending = [
+        { tag: "nextjs", count: 5 },
+        { tag: "react", count: 3 },
+      ];
+      threadAggregateMock.mockResolvedValue(trending);
+
+      const result = await getTrendingHashtags(5);
+
+      expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
+      expect(threadAggregateMock).toHaveBeenCalledWith([
+        {
+          $match: {
+            parentId: null,
+            communityId: null,
+            hashtags: { $exists: true, $ne: [] },
+          },
+        },
+        { $unwind: "$hashtags" },
+        {
+          $group: {
+            _id: "$hashtags",
+            count: { $sum: 1 },
+          },
+        },
+        { $sort: { count: -1, _id: 1 } },
+        { $limit: 5 },
+        {
+          $project: {
+            _id: 0,
+            tag: "$_id",
+            count: 1,
+          },
+        },
+      ]);
+      expect(result).toEqual(trending);
+    });
+
+    it("clamps limit between 1 and MAX_HASHTAG_LIMIT with default fallback", async () => {
+      threadAggregateMock.mockResolvedValue([]);
+
+      await getTrendingHashtags();
+      expect(threadAggregateMock.mock.calls[0][0][4]).toEqual({
+        $limit: DEFAULT_HASHTAG_LIMIT,
+      });
+
+      await getTrendingHashtags(999);
+      expect(threadAggregateMock.mock.calls[1][0][4]).toEqual({
+        $limit: MAX_HASHTAG_LIMIT,
+      });
+
+      await getTrendingHashtags(0);
+      expect(threadAggregateMock.mock.calls[2][0][4]).toEqual({
+        $limit: DEFAULT_HASHTAG_LIMIT,
+      });
+
+      await getTrendingHashtags(-2);
+      expect(threadAggregateMock.mock.calls[3][0][4]).toEqual({
+        $limit: 1,
+      });
     });
   });
 
