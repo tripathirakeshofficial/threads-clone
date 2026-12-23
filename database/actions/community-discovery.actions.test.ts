@@ -45,6 +45,7 @@ vi.mock("@/database/models/community.model", () => ({
 
 import {
   getCommunityMemberCounts,
+  getExploreCommunities,
   getJoinedCommunities,
   getSuggestedCommunities,
 } from "@/database/actions/community-discovery.actions";
@@ -115,6 +116,87 @@ describe("database/actions/community-discovery.actions", () => {
         [communityId1.toString()]: 5,
         [unexpectedId.toString()]: 3,
       });
+    });
+  });
+
+  describe("getExploreCommunities", () => {
+    it("returns all active communities with search filtering and hydrated member counts", async () => {
+      leanMock.mockResolvedValue([
+        { _id: communityId1, publicId: "pub_1", name: "AI Nerds" },
+        { _id: communityId2, publicId: "pub_2", name: "Cricket" },
+      ]);
+      communityCountDocumentsMock.mockResolvedValue(2);
+      memberAggregateMock.mockResolvedValue([{ _id: communityId1, total: 2 }]);
+
+      const result = await getExploreCommunities(1, 5, "  AI  ");
+
+      const expectedFilter = {
+        status: "active",
+        $or: [
+          { name: { $regex: "AI", $options: "i" } },
+          { description: { $regex: "AI", $options: "i" } },
+        ],
+      };
+
+      expect(communityFindMock).toHaveBeenCalledWith(expectedFilter);
+      expect(sortMock).toHaveBeenCalledWith({ createdAt: -1, _id: -1 });
+      expect(populateMock).toHaveBeenCalledWith(
+        "ownerId",
+        "name username image",
+      );
+      expect(skipMock).toHaveBeenCalledWith(0);
+      expect(limitMock).toHaveBeenCalledWith(5);
+      expect(communityCountDocumentsMock).toHaveBeenCalledWith(expectedFilter);
+      expect(result).toEqual({
+        communities: [
+          {
+            _id: communityId1,
+            publicId: "pub_1",
+            name: "AI Nerds",
+            memberCount: 3,
+          },
+          {
+            _id: communityId2,
+            publicId: "pub_2",
+            name: "Cricket",
+            memberCount: 1,
+          },
+        ],
+        total: 2,
+        page: 1,
+        limit: 5,
+        totalPages: 1,
+      });
+    });
+
+    it("normalizes invalid pagination values and defaults when omitted", async () => {
+      leanMock.mockResolvedValue([]);
+      communityCountDocumentsMock.mockResolvedValue(0);
+
+      const result = await getExploreCommunities(0, 999);
+
+      expect(communityFindMock).toHaveBeenCalledWith({ status: "active" });
+      expect(skipMock).toHaveBeenCalledWith(0);
+      expect(limitMock).toHaveBeenCalledWith(50);
+      expect(result).toEqual({
+        communities: [],
+        total: 0,
+        page: 1,
+        limit: 50,
+        totalPages: 0,
+      });
+    });
+
+    it("defaults non-finite page and limit values", async () => {
+      leanMock.mockResolvedValue([]);
+      communityCountDocumentsMock.mockResolvedValue(0);
+
+      const result = await getExploreCommunities(Number.NaN, Number.NaN, "");
+
+      expect(skipMock).toHaveBeenCalledWith(0);
+      expect(limitMock).toHaveBeenCalledWith(12);
+      expect(result.page).toBe(1);
+      expect(result.limit).toBe(12);
     });
   });
 

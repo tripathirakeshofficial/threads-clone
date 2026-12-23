@@ -71,6 +71,53 @@ export const getCommunityMemberCounts = async (
   return counts;
 };
 
+// Retrieve all active Communities for the Explore view and RightSidebar.
+export const getExploreCommunities = async (
+  page = 1,
+  limit = 12,
+  searchTerm = "",
+) => {
+  await connectToDatabase();
+
+  const normalizedPage = Number.isFinite(page)
+    ? Math.max(1, Math.floor(page))
+    : 1;
+
+  const normalizedLimit = Number.isFinite(limit)
+    ? Math.min(50, Math.max(1, Math.floor(limit)))
+    : 12;
+
+  const filter = {
+    status: "active" as const,
+    ...getSearchFilter(searchTerm),
+  };
+
+  const [communities, total] = await Promise.all([
+    Community.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .populate("ownerId", "name username image")
+      .skip((normalizedPage - 1) * normalizedLimit)
+      .limit(normalizedLimit)
+      .lean(),
+    Community.countDocuments(filter),
+  ]);
+
+  const memberCounts = await getCommunityMemberCounts(communities);
+
+  const communitiesWithCounts = communities.map((community) => ({
+    ...community,
+    memberCount: memberCounts[String(community._id)] ?? 1,
+  }));
+
+  return {
+    communities: communitiesWithCounts,
+    total,
+    page: normalizedPage,
+    limit: normalizedLimit,
+    totalPages: Math.ceil(total / normalizedLimit),
+  };
+};
+
 // Retrieve Communities the user has actively joined, including owned Communities.
 export const getJoinedCommunities = async (
   userId: Types.ObjectId,

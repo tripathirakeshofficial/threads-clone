@@ -34,6 +34,7 @@ vi.mock("@/database/models/user.model", () => ({
 }));
 
 import {
+  getSuggestedUsers,
   searchUsers,
   searchUsersByName,
   searchUsersByUsername,
@@ -51,6 +52,44 @@ describe("database/actions/user-search.actions", () => {
     selectMock.mockReturnValue({ sort: sortMock });
     sortMock.mockReturnValue({ limit: limitMock });
     limitMock.mockReturnValue({ lean: leanMock });
+  });
+
+  describe("getSuggestedUsers", () => {
+    it("excludes the current user, sorts newest first, and clamps limit", async () => {
+      const mockUsers = [
+        {
+          _id: userId,
+          name: "Alice",
+          username: "alice",
+          image: "https://img.clerk.com/alice.png",
+        },
+      ];
+      leanMock.mockResolvedValue(mockUsers);
+
+      const result = await getSuggestedUsers(currentUserId, 5);
+
+      expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
+      expect(userFindMock).toHaveBeenCalledWith({
+        _id: { $ne: currentUserId },
+      });
+      expect(sortMock).toHaveBeenCalledWith({ _id: -1 });
+      expect(limitMock).toHaveBeenCalledWith(5);
+      expect(selectMock).toHaveBeenCalledWith("name username image");
+      expect(result).toEqual(mockUsers);
+    });
+
+    it("clamps invalid and out-of-range limits", async () => {
+      leanMock.mockResolvedValue([]);
+
+      await getSuggestedUsers(currentUserId, 0);
+      expect(limitMock).toHaveBeenLastCalledWith(5);
+
+      await getSuggestedUsers(currentUserId, 999);
+      expect(limitMock).toHaveBeenLastCalledWith(20);
+
+      await getSuggestedUsers(currentUserId, -1);
+      expect(limitMock).toHaveBeenLastCalledWith(1);
+    });
   });
 
   describe("searchUsers", () => {
