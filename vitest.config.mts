@@ -5,19 +5,52 @@ import { defineConfig } from "vitest/config";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export default defineConfig({
-  plugins: [react()],
-  resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./"),
-    },
+const sharedResolve = {
+  alias: {
+    "@": path.resolve(__dirname, "./"),
   },
+};
+
+export default defineConfig({
+  resolve: sharedResolve,
   test: {
-    environment: "jsdom",
     globals: true,
-    setupFiles: ["./vitest.setup.ts"],
-    include: ["**/*.{test,spec}.{ts,tsx}"],
-    exclude: ["node_modules", ".next", "dist"],
+    projects: [
+      {
+        resolve: sharedResolve,
+        test: {
+          name: "node",
+          globals: true,
+          environment: "node",
+          setupFiles: ["./vitest.node.setup.ts"],
+          include: [
+            "app/api/**/*.{test,spec}.{ts,tsx}",
+            "constants/**/*.{test,spec}.{ts,tsx}",
+            "database/**/*.{test,spec}.{ts,tsx}",
+            "lib/**/*.{test,spec}.{ts,tsx}",
+            "proxy.{test,spec}.{ts,tsx}",
+          ],
+          exclude: ["node_modules", ".next", "dist"],
+        },
+      },
+      {
+        plugins: [react()],
+        resolve: sharedResolve,
+        test: {
+          name: "jsdom",
+          globals: true,
+          environment: "jsdom",
+          setupFiles: ["./vitest.setup.ts"],
+          include: [
+            "app/**/!(api)/**/*.{test,spec}.{ts,tsx}",
+            "app/*.{test,spec}.{ts,tsx}",
+            "components/**/*.{test,spec}.{ts,tsx}",
+            "hooks/**/*.{test,spec}.{ts,tsx}",
+          ],
+          exclude: ["node_modules", ".next", "dist", "app/api/**"],
+        },
+      },
+    ],
     coverage: {
       provider: "v8",
       reporter: ["text", "html", "lcov"],

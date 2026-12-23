@@ -1,0 +1,6 @@
+import { vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/database", () => ({
+  default: vi.fn(),
+}));
