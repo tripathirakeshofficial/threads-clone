@@ -8,17 +8,17 @@ The project focuses on building a maintainable social platform with authenticati
 
 ## Current Status
 
-Authentication, user onboarding, thread creation (text and media), feed rendering, public user profiles, guest profile access, thread details, replies and reply previews, thread and reply deletion with media cleanup, like interactions, unified search, mentions and hashtags, communities, community threads, and member role management are implemented.
+Authentication, user onboarding, thread creation (text and media), feed rendering, public user profiles, guest profile access, thread details, replies and reply previews, thread and reply deletion with media cleanup, like interactions, unified search, mentions and hashtags, communities, community threads, right-sidebar discovery widgets, and member role management are implemented.
 
 Search supports people, usernames, and threads through a dedicated search page and autocomplete. Results include relevance-based ranking for the combined Top view, category-specific filtering, pagination, and validated server-side search requests.
 
 Communities support discovery, creation, editing, public and private visibility, join requests with role assignment, role-based moderation and member role management, a searchable paginated member directory, and isolated community threads with membership gating.
 
-Thread and profile navigation use public URLs based on usernames and cryptographically generated public IDs. Guests can view public profiles and threads, while authenticated profile owners and active community members can create and manage threads. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
+Thread, profile, and community navigation use public URLs based on usernames and cryptographically generated public IDs. Both `(root)` and `(public)` layouts use a shared `2:6:2` grid shell, with authenticated sidebars and the right sidebar gated to signed-in users with a database profile. Guests can view public profiles and threads, while authenticated profile owners and active community members can create and manage threads. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
 
-The repository includes an automated Vitest test suite covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**95 test files, 726 tests** passing, with **99.79% line coverage** and **100% function coverage** across the configured scope).
+The repository includes an automated Vitest test suite covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**95 test files, 734 tests** passing, with **99.68% statements**, **97.69% branches**, **100% functions**, and **99.79% lines** across the configured scope).
 
-Development is ongoing, with right-sidebar discovery widgets, feed pagination, and real-time updates planned.
+Development is ongoing, with feed pagination and real-time updates planned.
 
 ## Features
 
@@ -39,18 +39,18 @@ Development is ongoing, with right-sidebar discovery widgets, feed pagination, a
 - Atomically delete all descendant replies, associated likes, and UploadThing media files in a MongoDB transaction when a parent thread is deleted.
 - Delete individual replies while preserving their parent thread and sibling replies.
 - Like and unlike threads with live like counts and guest read-only visibility.
-- Dynamic profile navigation and context-aware active navigation.
+- Dynamic profile navigation, context-aware active navigation, and a right-sidebar explorer (`RightSidebar` and `RightSidebarSection`) featuring suggested communities (`/communities/:publicId`), suggested users, and global top-level trending hashtags.
 - Unified search across people, usernames, and threads.
 - Search autocomplete with debounced requests, lazy-loaded dropdown, loading and error states, and request cancellation.
 - Dedicated search results page with Top, People, Usernames, and Threads views, relevance-based ranking, and pagination.
 - Authenticated search API with server-side input validation and relevance helpers.
-- Communities discovery with debounced search and pagination.
+- Communities discovery (`getExploreCommunities`, `getJoinedCommunities`, `getSuggestedCommunities`) with debounced search and pagination.
 - Create and edit communities with public/private visibility, descriptions, rules, and banner images.
 - Join public communities, request to join private communities, and leave communities with confirmation dialogs.
 - Manage pending join requests for private communities with role assignment (`Member`, `Moderator`, `Admin`) by owners and admins.
 - Searchable, paginated community member directory with owner pinning, role badges, and inline role promotion/demotion (`Admin`, `Moderator`, `Member`) for owners and admins.
 - Community threads with private-community access gating, non-member reply prompts, community badges on thread detail pages, and global home feed isolation.
-- Responsive application layout with navigation, sidebars, and modular custom hooks.
+- Responsive `2:6:2` application layout across `(root)` and `(public)` shells with navigation, sidebars, and modular custom hooks.
 - Automated unit, route, and component test suite built with Vitest, React Testing Library, and V8 coverage reporting.
 
 ## Thread URL Architecture
@@ -80,7 +80,7 @@ Both routes use the same shared thread-detail component.
 The application separates internal database identity from public URL identity:
 
 - MongoDB `_id` is used internally for database relations and operations.
-- `publicId` is used for public thread URLs.
+- `publicId` is used for public thread and community URLs (`/communities/:publicId`).
 - Usernames identify thread authors in public URLs.
 - Replies retain their parent's MongoDB ObjectId through `parentId`.
 - Replies are displayed under their parent thread and do not have standalone thread-detail URLs.
@@ -110,8 +110,8 @@ Public IDs are generated using Node.js cryptographic random bytes and stored wit
 threads-clone/
 ├── app/
 │   ├── (auth)/            # Sign-in, sign-up, and onboarding routes
-│   ├── (public)/          # Public layout and guest profile routes
-│   ├── (root)/            # Authenticated shell, feed, search, threads, and communities
+│   ├── (public)/          # Public 2:6:2 layout and guest profile routes
+│   ├── (root)/            # Authenticated 2:6:2 shell, feed, search, threads, and communities
 │   ├── api/
 │   │   ├── uploadthing/   # Image upload endpoints
 │   │   ├── hashtags/search/ # Authenticated hashtag autocomplete API
@@ -122,12 +122,12 @@ threads-clone/
 │   ├── communities/       # Community header, directory, discovery, and dialogs
 │   ├── forms/             # Account profile, thread/reply composers, and community forms
 │   ├── search/            # Search autocomplete and results
-│   ├── shared/            # Topbar, sidebars, and bottom navigation bar
+│   ├── shared/            # Topbar, sidebars (including RightSidebarSection), and bottom bar
 │   ├── threads/           # Thread cards, details, and delete dialog
 │   └── ui/                # Shared UI primitives
 ├── constants/             # Shared application constants
 ├── database/
-│   ├── actions/           # Pure database operations and search pipelines
+│   ├── actions/           # Pure database operations, discovery, and search pipelines
 │   ├── models/            # Mongoose models
 │   └── index.ts           # MongoDB connection helper
 ├── hooks/                 # Client state hooks (search, communities, threads)
@@ -237,9 +237,9 @@ npm run test:coverage
 **Latest test run:**
 
 - **Test files:** 95 passed (95)
-- **Tests:** 726 passed (726)
-- **Statements:** 99.67%
-- **Branches:** 97.76%
+- **Tests:** 734 passed (734)
+- **Statements:** 99.68%
+- **Branches:** 97.69%
 - **Functions:** 100%
 - **Lines:** 99.79%
 
@@ -283,8 +283,9 @@ The project is being developed incrementally:
 5. Communities foundation, membership, join requests, and member directory.
 6. Thread media uploads, community threads, reply summaries, and member role management.
 7. Mentions and hashtags.
-8. Feed pagination and performance improvements.
-9. Real-time updates and notifications.
+8. Right-sidebar discovery widgets and `2:6:2` layout alignment.
+9. Feed pagination and performance improvements.
+10. Real-time updates and notifications.
 
 ## License
 
