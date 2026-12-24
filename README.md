@@ -147,6 +147,8 @@ threads-clone/
 ├── LICENSE
 ├── README.md
 └── package.json
+```
+
 ## Getting Started
 
 ### Prerequisites
@@ -278,4 +280,5 @@ The project is being developed incrementally:
 ## License
 
 This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+
 
