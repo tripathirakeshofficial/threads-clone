@@ -104,6 +104,7 @@ Public IDs are generated using Node.js cryptographic random bytes and stored wit
 
 ## Project Structure
 
+```text
 threads-clone/
 ├── app/
 │   ├── (auth)/            # Sign-in, sign-up, and onboarding routes
@@ -146,7 +147,6 @@ threads-clone/
 ├── LICENSE
 ├── README.md
 └── package.json
-
 ## Getting Started
 
 ### Prerequisites
@@ -278,3 +278,4 @@ The project is being developed incrementally:
 ## License
 
 This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+
