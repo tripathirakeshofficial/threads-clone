@@ -15,6 +15,7 @@ const {
   threadAggregateMock,
   likeDeleteManyMock,
   sortMock,
+  limitMock,
   populateMock,
   selectMock,
   sessionMock,
@@ -33,6 +34,7 @@ const {
   threadAggregateMock: vi.fn(),
   likeDeleteManyMock: vi.fn(),
   sortMock: vi.fn(),
+  limitMock: vi.fn(),
   populateMock: vi.fn(),
   selectMock: vi.fn(),
   sessionMock: vi.fn(),
@@ -66,6 +68,8 @@ import {
   deleteThread,
   getCommunityThreads,
   getFeedThreads,
+  getPaginatedCommunityThreads,
+  getPaginatedFeedThreads,
   getReplySummaries,
   getThreadById,
   getThreadByPublicId,
@@ -110,7 +114,8 @@ describe("database/actions/thread.actions", () => {
       populate: populateMock,
     });
 
-    sortMock.mockReturnValue({ populate: populateMock });
+    sortMock.mockReturnValue({ populate: populateMock, limit: limitMock });
+    limitMock.mockReturnValue({ populate: populateMock });
     populateMock.mockReturnValue({ lean: leanMock });
     selectMock.mockReturnValue({ session: sessionMock });
     sessionMock.mockReturnValue({ lean: leanMock });
@@ -257,6 +262,72 @@ describe("database/actions/thread.actions", () => {
       expect(result).toEqual(threads);
     });
 
+    it("getPaginatedFeedThreads returns paginated results with nextCursor and applies cursor filter", async () => {
+      const t1 = {
+        _id: rootId,
+        createdAt: new Date("2026-12-24T10:00:00.000Z"),
+        text: "Post 1",
+      };
+      const t2 = {
+        _id: replyId,
+        createdAt: new Date("2026-12-24T09:00:00.000Z"),
+        text: "Post 2",
+      };
+      const t3 = {
+        _id: nestedReplyId,
+        createdAt: new Date("2026-12-24T08:00:00.000Z"),
+        text: "Post 3",
+      };
+
+      leanMock.mockResolvedValueOnce([t1, t2, t3]);
+
+      const page1 = await getPaginatedFeedThreads({ limit: 2 });
+
+      expect(limitMock).toHaveBeenCalledWith(3);
+      expect(page1).toEqual({
+        threads: [t1, t2],
+        hasMore: true,
+        nextCursor: {
+          createdAt: "2026-12-24T09:00:00.000Z",
+          id: replyId.toString(),
+        },
+      });
+
+      leanMock.mockResolvedValueOnce([t3]);
+      const page2 = await getPaginatedFeedThreads({
+        limit: 50,
+        cursor: page1.nextCursor,
+      });
+
+      expect(limitMock).toHaveBeenLastCalledWith(31);
+      expect(threadFindMock).toHaveBeenLastCalledWith({
+        parentId: null,
+        communityId: null,
+        $or: [
+          { createdAt: { $lt: new Date("2026-12-24T09:00:00.000Z") } },
+          {
+            createdAt: new Date("2026-12-24T09:00:00.000Z"),
+            _id: { $lt: replyId },
+          },
+        ],
+      });
+      expect(page2).toEqual({
+        threads: [t3],
+        hasMore: false,
+        nextCursor: null,
+      });
+
+      // Ignores invalid cursor values
+      leanMock.mockResolvedValueOnce([]);
+      await getPaginatedFeedThreads({
+        cursor: { createdAt: "not-a-date", id: "invalid" },
+      });
+      expect(threadFindMock).toHaveBeenLastCalledWith({
+        parentId: null,
+        communityId: null,
+      });
+    });
+
     it("getCommunityThreads retrieves top-level community threads newest first", async () => {
       const communityId = new Types.ObjectId();
       const threads = [{ _id: rootId, text: "Community post", communityId }];
@@ -274,6 +345,54 @@ describe("database/actions/thread.actions", () => {
         "name username image",
       );
       expect(result).toEqual(threads);
+    });
+
+    it("getPaginatedCommunityThreads paginates community threads with cursor support", async () => {
+      const communityId = new Types.ObjectId();
+      const t1 = {
+        _id: rootId,
+        createdAt: new Date("2026-12-24T10:00:00.000Z"),
+      };
+      const t2 = {
+        _id: replyId,
+        createdAt: new Date("2026-12-24T09:00:00.000Z"),
+      };
+
+      leanMock.mockResolvedValueOnce([t1, t2]);
+      const page1 = await getPaginatedCommunityThreads(communityId, {
+        limit: 1,
+      });
+
+      expect(page1).toEqual({
+        threads: [t1],
+        hasMore: true,
+        nextCursor: {
+          createdAt: "2026-12-24T10:00:00.000Z",
+          id: rootId.toString(),
+        },
+      });
+
+      leanMock.mockResolvedValueOnce([t2]);
+      const page2 = await getPaginatedCommunityThreads(communityId, {
+        cursor: page1.nextCursor,
+      });
+
+      expect(threadFindMock).toHaveBeenLastCalledWith({
+        communityId,
+        parentId: null,
+        $or: [
+          { createdAt: { $lt: new Date("2026-12-24T10:00:00.000Z") } },
+          {
+            createdAt: new Date("2026-12-24T10:00:00.000Z"),
+            _id: { $lt: rootId },
+          },
+        ],
+      });
+      expect(page2).toEqual({
+        threads: [t2],
+        hasMore: false,
+        nextCursor: null,
+      });
     });
 
     it("getUserThreads retrieves a user's top-level threads newest first", async () => {

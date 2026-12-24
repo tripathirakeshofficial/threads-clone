@@ -1,9 +1,19 @@
 import { auth } from "@clerk/nextjs/server";
 import Image from "next/image";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import ThreadComposer from "@/components/forms/ThreadComposer";
+import EditProfileModal from "@/components/profile/EditProfileModal";
+import FollowButton from "@/components/profile/FollowButton";
+import FollowListModal from "@/components/profile/FollowListModal";
 import ThreadCard from "@/components/threads/ThreadCard";
+import {
+  getFollowersList,
+  getFollowingList,
+  getFollowState,
+  getPendingFollowRequests,
+} from "@/database/actions/follow.actions";
 import {
   getUserThreadCount,
   getUserThreads,
@@ -49,43 +59,85 @@ export default async function ProfilePage({ params }: ProfilePageProps) {
   const { userId } = await auth();
   const viewer = userId ? await getUserByClerkId(userId) : null;
 
-  // Compare database user IDs to determine profile ownership.
-  const isOwner = Boolean(viewer && String(viewer._id) === String(profile._id));
+  const profileId = String(profile._id);
+  const viewerId = viewer ? String(viewer._id) : null;
 
-  // Fetch only top-level threads and their total count.
-  const [threads, threadCount] = await Promise.all([
-    getUserThreads(profile._id),
-    getUserThreadCount(profile._id),
-  ]);
+  // Compare database user IDs to determine profile ownership.
+  const isOwner = Boolean(viewerId && viewerId === profileId);
+  const isPrivate = Boolean(profile.isPrivate);
+
+  const followState = await getFollowState(viewerId, profileId);
+
+  // Only the owner or approved followers can view content on a private account.
+  const canViewContent =
+    !isPrivate || isOwner || followState.status === "active";
+
+  // Fetch threads and follow lists only when the viewer has access.
+  const [threads, threadCount, followers, following, pendingRequests] =
+    await Promise.all([
+      canViewContent ? getUserThreads(profile._id) : Promise.resolve([]),
+      getUserThreadCount(profile._id),
+      canViewContent ? getFollowersList(profileId) : Promise.resolve([]),
+      canViewContent ? getFollowingList(profileId) : Promise.resolve([]),
+      isOwner ? getPendingFollowRequests(profileId) : Promise.resolve([]),
+    ]);
 
   // Guests can see like counts but cannot have liked-thread records.
-  const profileThreads = await buildThreadCardData(
-    threads,
-    viewer?._id ?? null,
-  );
+  const profileThreads = canViewContent
+    ? await buildThreadCardData(threads, viewer?._id ?? null)
+    : [];
 
   const avatar = profile.image || "/assets/profile.svg";
 
   return (
-    <section>
-      <div className="flex flex-col gap-6 border-b border-dark-4 pb-6">
-        <div className="flex items-center gap-4">
-          <Image
-            src={avatar}
-            alt={`${profile.name}'s profile picture`}
-            width={88}
-            height={88}
-            className="size-22 rounded-full object-cover"
-            priority
-          />
-
-          <div className="flex min-w-0 flex-col gap-1">
-            <h1 className="text-heading2-bold text-light-1">{profile.name}</h1>
+    <section className="flex flex-col">
+      {/* Profile Header (Threads layout: info left, avatar right) */}
+      <div className="flex flex-col gap-4 pb-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-0.5 pt-1">
+            <div className="flex items-center gap-2">
+              <h1 className="truncate text-heading2-bold text-light-1">
+                {profile.name}
+              </h1>
+              {isPrivate && (
+                <span
+                  title="Private account"
+                  aria-label="Private account"
+                  className="inline-flex items-center gap-1 rounded-full border border-dark-4 bg-dark-3 px-2.5 py-0.5 text-subtle-medium text-light-3"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="11"
+                    height="11"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                  Private
+                </span>
+              )}
+            </div>
 
             <p className="text-small-regular text-gray-500">
               @{profile.username}
             </p>
           </div>
+
+          <Image
+            src={avatar}
+            alt={`${profile.name}'s profile picture`}
+            width={84}
+            height={84}
+            className="size-20 shrink-0 rounded-full border border-dark-4 object-cover"
+            priority
+          />
         </div>
 
         {profile.bio && (
@@ -94,25 +146,106 @@ export default async function ProfilePage({ params }: ProfilePageProps) {
           </p>
         )}
 
-        <p className="text-small-regular text-gray-500">
-          <span className="font-semibold text-light-1">{threadCount}</span>{" "}
-          {threadCount === 1 ? "thread" : "threads"}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-subtle-medium text-gray-500">
+          <FollowListModal
+            followersCount={followState.followersCount}
+            followingCount={followState.followingCount}
+            pendingRequestsCount={followState.pendingRequestsCount}
+            followers={followers}
+            following={following}
+            pendingRequests={pendingRequests}
+            isOwner={isOwner}
+            canViewLists={canViewContent}
+          />
+          <span className="text-subtle-medium text-gray-500">·</span>
+          <span className="text-subtle-medium text-gray-500">
+            <span className="text-subtle-semibold text-light-1">
+              {threadCount}
+            </span>{" "}
+            {threadCount === 1 ? "thread" : "threads"}
+          </span>
+        </div>
+
+        {/* Full-width action button row */}
+        <div className="pt-1">
+          {isOwner ? (
+            <div className="grid grid-cols-2 gap-2.5">
+              <EditProfileModal
+                user={{
+                  name: profile.name,
+                  username: profile.username,
+                  bio: profile.bio || "",
+                  image: profile.image || "",
+                }}
+              />
+              <Link
+                href="/settings"
+                className="inline-flex h-10 w-full items-center justify-center rounded-xl border border-dark-4 bg-dark-3 px-4 text-small-semibold text-light-1 transition-colors hover:bg-dark-4"
+              >
+                Account settings
+              </Link>
+            </div>
+          ) : (
+            <FollowButton
+              targetUserId={profileId}
+              initialStatus={followState.status}
+              isAuthenticated={Boolean(viewer)}
+              fullWidth
+            />
+          )}
+        </div>
+      </div>
+
+      {/* Threads-style underline tab bar */}
+      <div className="flex border-b border-dark-4">
+        <div className="flex-1 border-b-2 border-light-1 py-3 text-center text-small-semibold text-light-1">
+          Threads
+        </div>
       </div>
 
       {isOwner && (
-        <div className="border-b border-dark-4 py-6">
+        <div className="border-b border-dark-4 py-5">
           <ThreadComposer />
         </div>
       )}
 
       <div className="mt-1 flex flex-col">
-        {profileThreads.length === 0 ? (
-          <p className="no-result">
-            {isOwner
-              ? "You haven't posted any threads yet."
-              : "No threads posted yet."}
-          </p>
+        {!canViewContent ? (
+          <div className="mt-6 flex flex-col items-center justify-center rounded-2xl border border-dark-4 bg-dark-2/60 px-6 py-12 text-center">
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-dark-4 bg-dark-3 text-light-2">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+            </div>
+            <p className="text-base-semibold text-light-1">
+              This profile is private
+            </p>
+            <p className="mt-1 max-w-xs text-small-regular text-gray-500">
+              {followState.status === "pending"
+                ? "Your follow request is pending approval."
+                : "Follow this account to see their threads."}
+            </p>
+          </div>
+        ) : profileThreads.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-14 text-center">
+            <p className="text-small-regular text-neutral-500">
+              {isOwner
+                ? "You haven't posted any threads yet."
+                : "No threads yet."}
+            </p>
+          </div>
         ) : (
           profileThreads.map((thread) => (
             <ThreadCard key={thread.id} {...thread} />

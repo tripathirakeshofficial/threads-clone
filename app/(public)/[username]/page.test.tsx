@@ -8,9 +8,16 @@ const {
   getUserByClerkIdMock,
   getUserThreadsMock,
   getUserThreadCountMock,
+  getFollowStateMock,
+  getFollowersListMock,
+  getFollowingListMock,
+  getPendingFollowRequestsMock,
   buildThreadCardDataMock,
   threadComposerMock,
   threadCardMock,
+  editProfileModalMock,
+  followButtonMock,
+  followListModalMock,
 } = vi.hoisted(() => ({
   authMock: vi.fn(),
   notFoundMock: vi.fn(),
@@ -18,9 +25,16 @@ const {
   getUserByClerkIdMock: vi.fn(),
   getUserThreadsMock: vi.fn(),
   getUserThreadCountMock: vi.fn(),
+  getFollowStateMock: vi.fn(),
+  getFollowersListMock: vi.fn(),
+  getFollowingListMock: vi.fn(),
+  getPendingFollowRequestsMock: vi.fn(),
   buildThreadCardDataMock: vi.fn(),
   threadComposerMock: vi.fn(),
   threadCardMock: vi.fn(),
+  editProfileModalMock: vi.fn(),
+  followButtonMock: vi.fn(),
+  followListModalMock: vi.fn(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({
@@ -58,6 +72,13 @@ vi.mock("@/database/actions/thread.actions", () => ({
   getUserThreadCount: getUserThreadCountMock,
 }));
 
+vi.mock("@/database/actions/follow.actions", () => ({
+  getFollowState: getFollowStateMock,
+  getFollowersList: getFollowersListMock,
+  getFollowingList: getFollowingListMock,
+  getPendingFollowRequests: getPendingFollowRequestsMock,
+}));
+
 vi.mock("@/lib/utils/thread.utils", () => ({
   buildThreadCardData: buildThreadCardDataMock,
 }));
@@ -70,6 +91,18 @@ vi.mock("@/components/threads/ThreadCard", () => ({
   default: threadCardMock,
 }));
 
+vi.mock("@/components/profile/EditProfileModal", () => ({
+  default: editProfileModalMock,
+}));
+
+vi.mock("@/components/profile/FollowButton", () => ({
+  default: followButtonMock,
+}));
+
+vi.mock("@/components/profile/FollowListModal", () => ({
+  default: followListModalMock,
+}));
+
 import ProfilePage from "@/app/(public)/[username]/page";
 
 const makeObjectId = (value: string) => ({ toString: () => value });
@@ -80,10 +113,13 @@ const baseProfile = {
   username: "alice_dev",
   bio: "Building things with Next.js",
   image: "https://img.clerk.com/alice.png",
+  isPrivate: false,
 };
 
 describe("app/(public)/[username]/page", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
+
     notFoundMock.mockImplementation(() => {
       throw new Error("NEXT_NOT_FOUND");
     });
@@ -91,6 +127,15 @@ describe("app/(public)/[username]/page", () => {
     getUserByClerkIdMock.mockResolvedValue(null);
     getUserThreadsMock.mockResolvedValue([]);
     getUserThreadCountMock.mockResolvedValue(0);
+    getFollowStateMock.mockResolvedValue({
+      status: "none",
+      followersCount: 0,
+      followingCount: 0,
+      pendingRequestsCount: 0,
+    });
+    getFollowersListMock.mockResolvedValue([]);
+    getFollowingListMock.mockResolvedValue([]);
+    getPendingFollowRequestsMock.mockResolvedValue([]);
     buildThreadCardDataMock.mockResolvedValue([]);
     threadComposerMock.mockImplementation(() => (
       <div data-testid="thread-composer" />
@@ -102,6 +147,15 @@ describe("app/(public)/[username]/page", () => {
         </article>
       ),
     );
+    editProfileModalMock.mockImplementation(() => (
+      <div data-testid="edit-profile-modal" />
+    ));
+    followButtonMock.mockImplementation(() => (
+      <div data-testid="follow-button" />
+    ));
+    followListModalMock.mockImplementation(() => (
+      <div data-testid="follow-list-modal" />
+    ));
   });
 
   it("calls notFound when username param has malformed percent-encoding", async () => {
@@ -169,7 +223,8 @@ describe("app/(public)/[username]/page", () => {
       screen.queryByText("Building things with Next.js"),
     ).not.toBeInTheDocument();
     expect(screen.getByText("0").parentElement).toHaveTextContent("0 threads");
-    expect(screen.getByText("No threads posted yet.")).toBeInTheDocument();
+    expect(screen.getByText("No threads yet.")).toBeInTheDocument();
+    expect(screen.getByTestId("follow-button")).toBeInTheDocument();
     expect(screen.queryByTestId("thread-composer")).not.toBeInTheDocument();
   });
 
@@ -232,7 +287,7 @@ describe("app/(public)/[username]/page", () => {
     expect(screen.queryByTestId("thread-composer")).not.toBeInTheDocument();
   });
 
-  it("renders ThreadComposer and owner empty state when viewer matches profile", async () => {
+  it("renders ThreadComposer, EditProfileModal, and owner empty state when viewer matches profile", async () => {
     const ownerId = makeObjectId("user_profile_1");
 
     getUserByUsernameMock.mockResolvedValueOnce(baseProfile);
@@ -249,9 +304,70 @@ describe("app/(public)/[username]/page", () => {
     );
 
     expect(buildThreadCardDataMock).toHaveBeenCalledWith([], ownerId);
+    expect(screen.getByTestId("edit-profile-modal")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Account settings" }),
+    ).toHaveAttribute("href", "/settings");
     expect(screen.getByTestId("thread-composer")).toBeInTheDocument();
     expect(
       screen.getByText("You haven't posted any threads yet."),
+    ).toBeInTheDocument();
+  });
+
+  it("renders private profile lock state for non-followers and pending requesters", async () => {
+    const viewerId = makeObjectId("user_viewer_2");
+
+    // Non-follower
+    getUserByUsernameMock.mockResolvedValueOnce({
+      ...baseProfile,
+      isPrivate: true,
+    });
+    authMock.mockResolvedValueOnce({ userId: "clerk_viewer" });
+    getUserByClerkIdMock.mockResolvedValueOnce({ _id: viewerId });
+    getFollowStateMock.mockResolvedValueOnce({
+      status: "none",
+      followersCount: 5,
+      followingCount: 2,
+      pendingRequestsCount: 0,
+    });
+
+    const { unmount } = render(
+      await ProfilePage({
+        params: Promise.resolve({ username: "@alice_dev" }),
+      }),
+    );
+
+    expect(screen.getByLabelText("Private account")).toBeInTheDocument();
+    expect(screen.getByText("This profile is private")).toBeInTheDocument();
+    expect(
+      screen.getByText("Follow this account to see their threads."),
+    ).toBeInTheDocument();
+    expect(getUserThreadsMock).not.toHaveBeenCalled();
+
+    unmount();
+
+    // Pending requester
+    getUserByUsernameMock.mockResolvedValueOnce({
+      ...baseProfile,
+      isPrivate: true,
+    });
+    authMock.mockResolvedValueOnce({ userId: "clerk_viewer" });
+    getUserByClerkIdMock.mockResolvedValueOnce({ _id: viewerId });
+    getFollowStateMock.mockResolvedValueOnce({
+      status: "pending",
+      followersCount: 5,
+      followingCount: 2,
+      pendingRequestsCount: 0,
+    });
+
+    render(
+      await ProfilePage({
+        params: Promise.resolve({ username: "@alice_dev" }),
+      }),
+    );
+
+    expect(
+      screen.getByText("Your follow request is pending approval."),
     ).toBeInTheDocument();
   });
 });

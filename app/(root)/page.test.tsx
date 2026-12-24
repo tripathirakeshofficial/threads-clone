@@ -5,18 +5,18 @@ const {
   currentUserMock,
   redirectMock,
   getUserByClerkIdMock,
-  getFeedThreadsMock,
+  getPaginatedFeedThreadsMock,
   buildThreadCardDataMock,
   threadComposerMock,
-  threadCardMock,
+  infiniteThreadFeedMock,
 } = vi.hoisted(() => ({
   currentUserMock: vi.fn(),
   redirectMock: vi.fn(),
   getUserByClerkIdMock: vi.fn(),
-  getFeedThreadsMock: vi.fn(),
+  getPaginatedFeedThreadsMock: vi.fn(),
   buildThreadCardDataMock: vi.fn(),
   threadComposerMock: vi.fn(),
-  threadCardMock: vi.fn(),
+  infiniteThreadFeedMock: vi.fn(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({
@@ -32,7 +32,7 @@ vi.mock("@/database/actions/user.actions", () => ({
 }));
 
 vi.mock("@/database/actions/thread.actions", () => ({
-  getFeedThreads: getFeedThreadsMock,
+  getPaginatedFeedThreads: getPaginatedFeedThreadsMock,
 }));
 
 vi.mock("@/lib/utils/thread.utils", () => ({
@@ -43,25 +43,43 @@ vi.mock("@/components/forms/ThreadComposer", () => ({
   default: threadComposerMock,
 }));
 
-vi.mock("@/components/threads/ThreadCard", () => ({
-  default: threadCardMock,
+vi.mock("@/components/threads/InfiniteThreadFeed", () => ({
+  default: infiniteThreadFeedMock,
 }));
 
 import Home from "@/app/(root)/page";
 
 describe("app/(root)/page", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
+
     redirectMock.mockImplementation((url: string) => {
       throw new Error(`NEXT_REDIRECT:${url}`);
     });
     threadComposerMock.mockImplementation(() => (
       <div data-testid="thread-composer" />
     ));
-    threadCardMock.mockImplementation(
-      ({ id, text }: { id: string; text?: string }) => (
-        <article data-testid="thread-card" data-id={id}>
-          {text}
-        </article>
+    infiniteThreadFeedMock.mockImplementation(
+      ({
+        initialThreads,
+      }: {
+        initialThreads: { id: string; text?: string }[];
+      }) => (
+        <div data-testid="infinite-thread-feed">
+          {initialThreads.length === 0 ? (
+            <p>No threads yet. Be the first to post!</p>
+          ) : (
+            initialThreads.map((thread) => (
+              <article
+                key={thread.id}
+                data-testid="thread-card"
+                data-id={thread.id}
+              >
+                {thread.text}
+              </article>
+            ))
+          )}
+        </div>
       ),
     );
   });
@@ -81,17 +99,22 @@ describe("app/(root)/page", () => {
     await expect(Home()).rejects.toThrow("NEXT_REDIRECT:/onboarding");
     expect(getUserByClerkIdMock).toHaveBeenCalledWith("clerk_1");
     expect(redirectMock).toHaveBeenCalledWith("/onboarding");
-    expect(getFeedThreadsMock).not.toHaveBeenCalled();
+    expect(getPaginatedFeedThreadsMock).not.toHaveBeenCalled();
   });
 
   it("renders the composer and empty-state copy when there are no threads", async () => {
     currentUserMock.mockResolvedValueOnce({ id: "clerk_1" });
     getUserByClerkIdMock.mockResolvedValueOnce({ _id: "user_1" });
-    getFeedThreadsMock.mockResolvedValueOnce([]);
+    getPaginatedFeedThreadsMock.mockResolvedValueOnce({
+      threads: [],
+      nextCursor: null,
+      hasMore: false,
+    });
     buildThreadCardDataMock.mockResolvedValueOnce([]);
 
     render(await Home());
 
+    expect(getPaginatedFeedThreadsMock).toHaveBeenCalledWith({ limit: 10 });
     expect(buildThreadCardDataMock).toHaveBeenCalledWith([], "user_1");
     expect(
       screen.getByRole("heading", { level: 1, name: "Home" }),
@@ -101,27 +124,42 @@ describe("app/(root)/page", () => {
       screen.getByText("No threads yet. Be the first to post!"),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("thread-card")).not.toBeInTheDocument();
+    expect(infiniteThreadFeedMock.mock.calls[0][0]).toEqual({
+      initialThreads: [],
+      initialNextCursor: null,
+      initialHasMore: false,
+      pageSize: 10,
+    });
   });
 
-  it("renders transformed feed threads as ThreadCard items", async () => {
+  it("renders transformed feed threads via InfiniteThreadFeed", async () => {
     const rawThreads = [{ _id: "t1" }, { _id: "t2" }];
     const cardData = [
       { id: "t1", text: "First thread" },
       { id: "t2", text: "Second thread" },
     ];
+    const nextCursor = { createdAt: "2026-12-24T00:00:00.000Z", id: "t2" };
 
     currentUserMock.mockResolvedValueOnce({ id: "clerk_1" });
     getUserByClerkIdMock.mockResolvedValueOnce({ _id: "user_1" });
-    getFeedThreadsMock.mockResolvedValueOnce(rawThreads);
+    getPaginatedFeedThreadsMock.mockResolvedValueOnce({
+      threads: rawThreads,
+      nextCursor,
+      hasMore: true,
+    });
     buildThreadCardDataMock.mockResolvedValueOnce(cardData);
 
     render(await Home());
 
-    expect(getFeedThreadsMock).toHaveBeenCalledTimes(1);
+    expect(getPaginatedFeedThreadsMock).toHaveBeenCalledWith({ limit: 10 });
     expect(buildThreadCardDataMock).toHaveBeenCalledWith(rawThreads, "user_1");
     expect(screen.getAllByTestId("thread-card")).toHaveLength(2);
-    expect(threadCardMock.mock.calls[0][0]).toEqual(cardData[0]);
-    expect(threadCardMock.mock.calls[1][0]).toEqual(cardData[1]);
+    expect(infiniteThreadFeedMock.mock.calls[0][0]).toEqual({
+      initialThreads: cardData,
+      initialNextCursor: nextCursor,
+      initialHasMore: true,
+      pageSize: 10,
+    });
     expect(
       screen.queryByText("No threads yet. Be the first to post!"),
     ).not.toBeInTheDocument();

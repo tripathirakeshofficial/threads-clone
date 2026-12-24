@@ -6,6 +6,7 @@ export interface IUser extends Document {
   name: string;
   bio: string;
   image: string;
+  isPrivate: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -45,6 +46,10 @@ const UserSchema = new Schema<IUser>(
       type: String,
       required: true,
       trim: true,
+    },
+    isPrivate: {
+      type: Boolean,
+      default: false,
     },
   },
   {

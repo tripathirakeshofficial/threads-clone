@@ -2,14 +2,19 @@ import { render, screen } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { interMock, clerkProviderMock, toasterMock, darkTheme } = vi.hoisted(
-  () => ({
-    interMock: vi.fn(),
-    clerkProviderMock: vi.fn(),
-    toasterMock: vi.fn(),
-    darkTheme: { name: "dark-theme" },
-  }),
-);
+const {
+  interMock,
+  clerkProviderMock,
+  toasterMock,
+  themeProviderMock,
+  darkTheme,
+} = vi.hoisted(() => ({
+  interMock: vi.fn(),
+  clerkProviderMock: vi.fn(),
+  toasterMock: vi.fn(),
+  themeProviderMock: vi.fn(),
+  darkTheme: { name: "dark-theme" },
+}));
 
 vi.mock("next/font/google", () => ({
   Inter: interMock,
@@ -23,6 +28,10 @@ vi.mock("@clerk/ui/themes", () => ({
   dark: darkTheme,
 }));
 
+vi.mock("@/components/providers/ThemeProvider", () => ({
+  default: themeProviderMock,
+}));
+
 vi.mock("@/components/ui/sonner", () => ({
   Toaster: toasterMock,
 }));
@@ -31,6 +40,11 @@ describe("app/layout", () => {
   beforeEach(() => {
     vi.resetModules();
     interMock.mockReturnValue({ className: "font-inter" });
+    themeProviderMock.mockImplementation(
+      ({ children }: { children: ReactNode }) => (
+        <div data-testid="theme-provider">{children}</div>
+      ),
+    );
     clerkProviderMock.mockImplementation(
       ({ children }: { children: ReactNode }) => (
         <div data-testid="clerk-provider">{children}</div>
@@ -41,7 +55,7 @@ describe("app/layout", () => {
     ));
   });
 
-  it("exports metadata, loads Inter font, and configures ClerkProvider and Toaster", async () => {
+  it("exports metadata, loads Inter font, and configures ThemeProvider, ClerkProvider, and Toaster", async () => {
     const { default: RootLayout, metadata } = await import("@/app/layout");
 
     expect(metadata).toEqual({
@@ -55,27 +69,24 @@ describe("app/layout", () => {
       children: <div data-testid="page-content">Hello</div>,
     }) as ReactElement<{
       lang: string;
+      suppressHydrationWarning?: boolean;
       children: ReactElement<{
         className: string;
-        children: [ReactNode, ReactNode];
+        children: ReactNode;
       }>;
     }>;
 
     expect(tree.type).toBe("html");
     expect(tree.props.lang).toBe("en");
+    expect(tree.props.suppressHydrationWarning).toBe(true);
 
     const body = tree.props.children;
     expect(body.type).toBe("body");
-    expect(body.props.className).toBe("font-inter bg-dark-1");
+    expect(body.props.className).toBe("font-inter bg-dark-1 antialiased");
 
-    const [clerkElement, toasterElement] = body.props.children;
-    render(
-      <>
-        {clerkElement}
-        {toasterElement}
-      </>,
-    );
+    render(<>{body.props.children}</>);
 
+    expect(screen.getByTestId("theme-provider")).toBeInTheDocument();
     expect(screen.getByTestId("clerk-provider")).toBeInTheDocument();
     expect(screen.getByTestId("page-content")).toHaveTextContent("Hello");
     expect(screen.getByTestId("toaster")).toHaveAttribute("data-theme", "dark");

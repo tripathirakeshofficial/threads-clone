@@ -19,7 +19,7 @@ const PublicLayout = async ({ children }: { children: ReactNode }) => {
       <main
         className={
           user
-            ? "flex flex-col md:grid md:grid-cols-10 md:items-start xl:grid-cols-[240px_minmax(0,1fr)_280px]"
+            ? "flex flex-col md:grid md:h-screen md:grid-cols-10 md:items-start md:overflow-hidden xl:grid-cols-[240px_minmax(0,1fr)_280px]"
             : "flex flex-col"
         }
       >
@@ -28,7 +28,7 @@ const PublicLayout = async ({ children }: { children: ReactNode }) => {
         <section
           className={
             user
-              ? "main-container md:col-span-6 xl:col-span-1"
+              ? "custom-scrollbar main-container md:col-span-6 xl:col-span-1"
               : "main-container"
           }
         >

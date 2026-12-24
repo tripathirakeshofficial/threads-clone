@@ -51,6 +51,17 @@ export interface ReplySummary {
   latestReply: LatestReplyPreview | null;
 }
 
+export interface FeedCursor {
+  createdAt: string;
+  id: string;
+}
+
+export interface PaginatedFeedResult {
+  threads: ThreadRecord[];
+  nextCursor: FeedCursor | null;
+  hasMore: boolean;
+}
+
 // Identify duplicate-key errors specifically affecting the public ID.
 function isPublicIdDuplicateError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) {
@@ -153,6 +164,58 @@ export async function getFeedThreads(): Promise<ThreadRecord[]> {
     .lean<ThreadRecord[]>();
 }
 
+// Retrieve global top-level threads using cursor-based pagination.
+export async function getPaginatedFeedThreads(options?: {
+  limit?: number;
+  cursor?: FeedCursor | null;
+}): Promise<PaginatedFeedResult> {
+  await connectToDatabase();
+
+  const limit = Math.min(Math.max(options?.limit ?? 10, 1), 30);
+  const filter: Record<string, unknown> = {
+    parentId: null,
+    communityId: null,
+  };
+
+  if (options?.cursor) {
+    const cursorDate = new Date(options.cursor.createdAt);
+    const isValidDate = !Number.isNaN(cursorDate.getTime());
+    const isValidId = Types.ObjectId.isValid(options.cursor.id);
+
+    if (isValidDate && isValidId) {
+      const cursorObjectId = new Types.ObjectId(options.cursor.id);
+      filter.$or = [
+        { createdAt: { $lt: cursorDate } },
+        { createdAt: cursorDate, _id: { $lt: cursorObjectId } },
+      ];
+    }
+  }
+
+  const rows = await Thread.find(filter)
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(limit + 1)
+    .populate("author", "name username image")
+    .lean<ThreadRecord[]>();
+
+  const hasMore = rows.length > limit;
+  const threads = hasMore ? rows.slice(0, limit) : rows;
+  const lastThread = threads[threads.length - 1];
+
+  const nextCursor: FeedCursor | null =
+    hasMore && lastThread
+      ? {
+          createdAt: new Date(lastThread.createdAt).toISOString(),
+          id: String(lastThread._id),
+        }
+      : null;
+
+  return {
+    threads,
+    nextCursor,
+    hasMore,
+  };
+}
+
 // Retrieve top-level threads belonging to a specific community, newest first.
 export async function getCommunityThreads(
   communityId: Types.ObjectId,
@@ -166,6 +229,61 @@ export async function getCommunityThreads(
     .sort({ createdAt: -1 })
     .populate("author", "name username image")
     .lean<ThreadRecord[]>();
+}
+
+// Retrieve top-level community threads using cursor-based pagination.
+export async function getPaginatedCommunityThreads(
+  communityId: Types.ObjectId,
+  options?: {
+    limit?: number;
+    cursor?: FeedCursor | null;
+  },
+): Promise<PaginatedFeedResult> {
+  await connectToDatabase();
+
+  const limit = Math.min(Math.max(options?.limit ?? 10, 1), 30);
+  const filter: Record<string, unknown> = {
+    communityId,
+    parentId: null,
+  };
+
+  if (options?.cursor) {
+    const cursorDate = new Date(options.cursor.createdAt);
+    const isValidDate = !Number.isNaN(cursorDate.getTime());
+    const isValidId = Types.ObjectId.isValid(options.cursor.id);
+
+    if (isValidDate && isValidId) {
+      const cursorObjectId = new Types.ObjectId(options.cursor.id);
+      filter.$or = [
+        { createdAt: { $lt: cursorDate } },
+        { createdAt: cursorDate, _id: { $lt: cursorObjectId } },
+      ];
+    }
+  }
+
+  const rows = await Thread.find(filter)
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(limit + 1)
+    .populate("author", "name username image")
+    .lean<ThreadRecord[]>();
+
+  const hasMore = rows.length > limit;
+  const threads = hasMore ? rows.slice(0, limit) : rows;
+  const lastThread = threads[threads.length - 1];
+
+  const nextCursor: FeedCursor | null =
+    hasMore && lastThread
+      ? {
+          createdAt: new Date(lastThread.createdAt).toISOString(),
+          id: String(lastThread._id),
+        }
+      : null;
+
+  return {
+    threads,
+    nextCursor,
+    hasMore,
+  };
 }
 
 // Retrieve a user's top-level threads, newest first.

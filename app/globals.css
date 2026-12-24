@@ -16,59 +16,58 @@
 }
 
 @theme {
-  --text-*: initial;
-  --text-heading1-bold: 36px;
-  --text-heading1-bold--line-height: 140%;
+  --text-heading1-bold: 26px;
+  --text-heading1-bold--line-height: 130%;
   --text-heading1-bold--font-weight: 700;
-  --text-heading1-semibold: 36px;
-  --text-heading1-semibold--line-height: 140%;
+  --text-heading1-semibold: 26px;
+  --text-heading1-semibold--line-height: 130%;
   --text-heading1-semibold--font-weight: 600;
-  --text-heading2-bold: 30px;
-  --text-heading2-bold--line-height: 140%;
+  --text-heading2-bold: 22px;
+  --text-heading2-bold--line-height: 130%;
   --text-heading2-bold--font-weight: 700;
-  --text-heading2-semibold: 30px;
-  --text-heading2-semibold--line-height: 140%;
+  --text-heading2-semibold: 22px;
+  --text-heading2-semibold--line-height: 130%;
   --text-heading2-semibold--font-weight: 600;
-  --text-heading3-bold: 24px;
-  --text-heading3-bold--line-height: 140%;
+  --text-heading3-bold: 18px;
+  --text-heading3-bold--line-height: 135%;
   --text-heading3-bold--font-weight: 700;
-  --text-heading4-medium: 20px;
-  --text-heading4-medium--line-height: 140%;
-  --text-heading4-medium--font-weight: 500;
-  --text-body-bold: 18px;
+  --text-heading4-medium: 15px;
+  --text-heading4-medium--line-height: 135%;
+  --text-heading4-medium--font-weight: 600;
+  --text-body-bold: 15px;
   --text-body-bold--line-height: 140%;
   --text-body-bold--font-weight: 700;
-  --text-body-semibold: 18px;
+  --text-body-semibold: 15px;
   --text-body-semibold--line-height: 140%;
   --text-body-semibold--font-weight: 600;
-  --text-body-medium: 18px;
+  --text-body-medium: 15px;
   --text-body-medium--line-height: 140%;
   --text-body-medium--font-weight: 500;
-  --text-body-normal: 18px;
+  --text-body-normal: 15px;
   --text-body-normal--line-height: 140%;
   --text-body-normal--font-weight: 400;
-  --text-body1-bold: 18px;
+  --text-body1-bold: 15px;
   --text-body1-bold--line-height: 140%;
   --text-body1-bold--font-weight: 700;
-  --text-base-regular: 16px;
-  --text-base-regular--line-height: 140%;
+  --text-base-regular: 14px;
+  --text-base-regular--line-height: 145%;
   --text-base-regular--font-weight: 400;
-  --text-base-medium: 16px;
-  --text-base-medium--line-height: 140%;
+  --text-base-medium: 14px;
+  --text-base-medium--line-height: 145%;
   --text-base-medium--font-weight: 500;
-  --text-base-semibold: 16px;
-  --text-base-semibold--line-height: 140%;
+  --text-base-semibold: 14px;
+  --text-base-semibold--line-height: 145%;
   --text-base-semibold--font-weight: 600;
-  --text-base1-semibold: 16px;
-  --text-base1-semibold--line-height: 140%;
+  --text-base1-semibold: 14px;
+  --text-base1-semibold--line-height: 145%;
   --text-base1-semibold--font-weight: 600;
-  --text-small-regular: 14px;
+  --text-small-regular: 13px;
   --text-small-regular--line-height: 140%;
   --text-small-regular--font-weight: 400;
-  --text-small-medium: 14px;
+  --text-small-medium: 13px;
   --text-small-medium--line-height: 140%;
   --text-small-medium--font-weight: 500;
-  --text-small-semibold: 14px;
+  --text-small-semibold: 13px;
   --text-small-semibold--line-height: 140%;
   --text-small-semibold--font-weight: 600;
   --text-subtle-medium: 12px;
@@ -77,11 +76,11 @@
   --text-subtle-semibold: 12px;
   --text-subtle-semibold--line-height: 16px;
   --text-subtle-semibold--font-weight: 600;
-  --text-tiny-medium: 10px;
+  --text-tiny-medium: 11px;
   --text-tiny-medium--line-height: 140%;
   --text-tiny-medium--font-weight: 500;
-  --text-x-small-semibold: 7px;
-  --text-x-small-semibold--line-height: 9.318px;
+  --text-x-small-semibold: 9px;
+  --text-x-small-semibold--line-height: 12px;
   --text-x-small-semibold--font-weight: 600;
 
   --color-primary-500: #877eff;
@@ -121,19 +120,11 @@
       height: var(--radix-accordion-content-height);
     }
     to {
-      height: 0;
+      height: var(--radix-accordion-content-height);
     }
   }
 }
 
-/*
-  The default border color has changed to `currentcolor` in Tailwind CSS v4,
-  so we've added these compatibility styles to make sure everything still
-  looks the same as it did with Tailwind CSS v3.
-
-  If we ever want to remove these styles, we need to add an explicit border
-  color utility to any element that depends on these defaults.
-*/
 @layer base {
   *,
   ::after,
@@ -150,7 +141,7 @@
 
 @utility main-container {
   /* main */
-  @apply flex min-h-screen flex-1 flex-col items-center bg-dark-1 px-6 pb-10 pt-28 max-md:pb-32 sm:px-10;
+  @apply flex min-h-screen flex-1 flex-col items-center bg-dark-1 px-6 pb-10 pt-28 max-md:pb-32 sm:px-10 md:h-screen md:min-h-0 md:overflow-y-auto;
 }
 
 @utility head-text {
@@ -224,7 +215,7 @@
 }
 
 @utility topbar {
-  @apply fixed top-0 z-30 flex w-full items-center justify-between bg-dark-2 px-6 py-3;
+  @apply fixed top-0 z-30 flex w-full items-center justify-between bg-dark-2 px-6 py-3 md:grid md:grid-cols-10 md:items-center md:px-0 xl:grid-cols-[240px_minmax(0,1fr)_280px];
 }
 
 @utility bottombar {
@@ -244,7 +235,7 @@
 }
 
 @utility leftsidebar_link {
-  @apply relative flex items-center justify-start gap-4 rounded-lg p-4;
+  @apply relative flex items-center justify-start gap-3 rounded-lg px-3.5 py-2.5;
 }
 
 @utility pagination {
@@ -327,4 +318,28 @@ input:-webkit-autofill:active {
 /* Show a pointer cursor on the native search clear button. */
 input[type="search"]::-webkit-search-cancel-button {
   cursor: pointer;
+}
+
+/* Light theme token overrides */
+html.light {
+  --color-primary-500: #6c47ff;
+  --color-dark-1: #ffffff;
+  --color-dark-2: #f8f9fa;
+  --color-dark-3: #eef0f3;
+  --color-dark-4: #d8dce2;
+  --color-light-1: #0f172a;
+  --color-light-2: #334155;
+  --color-light-3: #64748b;
+  --color-light-4: #94a3b8;
+  --color-navbar-menu: rgba(255, 255, 255, 0.85);
+  --color-glassmorphism: rgba(255, 255, 255, 0.85);
+}
+
+html.light input:-webkit-autofill,
+html.light input:-webkit-autofill:hover,
+html.light input:-webkit-autofill:focus,
+html.light input:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #eef0f3 inset !important;
+  -webkit-text-fill-color: #0f172a !important;
+  caret-color: #0f172a;
 }

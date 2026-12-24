@@ -9,6 +9,9 @@ const {
   getThreadByIdMock,
   createThreadInDbMock,
   deleteThreadInDbMock,
+  getPaginatedFeedThreadsMock,
+  getPaginatedCommunityThreadsMock,
+  buildThreadCardDataMock,
   getCommunityByIdMock,
   getCommunityMembershipMock,
   deleteFilesMock,
@@ -20,6 +23,9 @@ const {
   getThreadByIdMock: vi.fn(),
   createThreadInDbMock: vi.fn(),
   deleteThreadInDbMock: vi.fn(),
+  getPaginatedFeedThreadsMock: vi.fn(),
+  getPaginatedCommunityThreadsMock: vi.fn(),
+  buildThreadCardDataMock: vi.fn(),
   getCommunityByIdMock: vi.fn(),
   getCommunityMembershipMock: vi.fn(),
   deleteFilesMock: vi.fn(),
@@ -42,6 +48,12 @@ vi.mock("@/database/actions/thread.actions", () => ({
   getThreadById: getThreadByIdMock,
   createThread: createThreadInDbMock,
   deleteThread: deleteThreadInDbMock,
+  getPaginatedFeedThreads: getPaginatedFeedThreadsMock,
+  getPaginatedCommunityThreads: getPaginatedCommunityThreadsMock,
+}));
+
+vi.mock("@/lib/utils/thread.utils", () => ({
+  buildThreadCardData: buildThreadCardDataMock,
 }));
 
 vi.mock("@/database/actions/community.actions", () => ({
@@ -58,7 +70,12 @@ vi.mock("uploadthing/server", () => ({
   },
 }));
 
-import { createThread, deleteThread } from "@/lib/actions/thread.actions";
+import {
+  createThread,
+  deleteThread,
+  fetchMoreCommunityThreads,
+  fetchMoreFeedThreads,
+} from "@/lib/actions/thread.actions";
 
 describe("lib/actions/thread.actions", () => {
   const userId = new Types.ObjectId();
@@ -563,6 +580,210 @@ describe("lib/actions/thread.actions", () => {
       expect(result).toEqual({
         success: false,
         message: "Unable to delete this thread. Please try again.",
+      });
+    });
+  });
+
+  describe("fetchMoreFeedThreads", () => {
+    const cursor = {
+      createdAt: "2026-12-24T00:00:00.000Z",
+      id: threadId.toString(),
+    };
+
+    it("returns failure when unauthenticated or user profile is missing", async () => {
+      authMock.mockResolvedValueOnce({ userId: null });
+      expect(await fetchMoreFeedThreads(cursor)).toEqual({
+        success: false,
+        threads: [],
+        nextCursor: null,
+        hasMore: false,
+      });
+
+      authMock.mockResolvedValueOnce({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValueOnce(null);
+      expect(await fetchMoreFeedThreads(cursor)).toEqual({
+        success: false,
+        threads: [],
+        nextCursor: null,
+        hasMore: false,
+      });
+    });
+
+    it("returns paginated transformed threads on success", async () => {
+      const nextCursor = {
+        createdAt: "2026-12-23T00:00:00.000Z",
+        id: parentThreadId.toString(),
+      };
+      authMock.mockResolvedValueOnce({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValueOnce({ _id: userId });
+      getPaginatedFeedThreadsMock.mockResolvedValueOnce({
+        threads: [{ _id: threadId }],
+        nextCursor,
+        hasMore: true,
+      });
+      buildThreadCardDataMock.mockResolvedValueOnce([
+        { id: threadId.toString(), text: "Older thread" },
+      ]);
+
+      const result = await fetchMoreFeedThreads(cursor, 5);
+
+      expect(getPaginatedFeedThreadsMock).toHaveBeenCalledWith({
+        limit: 5,
+        cursor,
+      });
+      expect(result).toEqual({
+        success: true,
+        threads: [{ id: threadId.toString(), text: "Older thread" }],
+        nextCursor,
+        hasMore: true,
+      });
+    });
+
+    it("handles unexpected errors gracefully", async () => {
+      authMock.mockResolvedValueOnce({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockRejectedValueOnce(new Error("DB error"));
+
+      expect(await fetchMoreFeedThreads(cursor)).toEqual({
+        success: false,
+        threads: [],
+        nextCursor: null,
+        hasMore: false,
+      });
+    });
+  });
+
+  describe("fetchMoreCommunityThreads", () => {
+    const communityId = new Types.ObjectId();
+    const cursor = {
+      createdAt: "2026-12-24T00:00:00.000Z",
+      id: threadId.toString(),
+    };
+
+    it("rejects unauthenticated users, invalid communityId, missing user, or missing community", async () => {
+      authMock.mockResolvedValueOnce({ userId: null });
+      expect(
+        await fetchMoreCommunityThreads(communityId.toString(), cursor),
+      ).toEqual({
+        success: false,
+        threads: [],
+        nextCursor: null,
+        hasMore: false,
+      });
+
+      authMock.mockResolvedValueOnce({ userId: "clerk_123" });
+      expect(await fetchMoreCommunityThreads("bad-id", cursor)).toEqual({
+        success: false,
+        threads: [],
+        nextCursor: null,
+        hasMore: false,
+      });
+
+      authMock.mockResolvedValueOnce({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValueOnce(null);
+      expect(
+        await fetchMoreCommunityThreads(communityId.toString(), cursor),
+      ).toEqual({
+        success: false,
+        threads: [],
+        nextCursor: null,
+        hasMore: false,
+      });
+
+      authMock.mockResolvedValueOnce({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValueOnce({ _id: userId });
+      getCommunityByIdMock.mockResolvedValueOnce(null);
+      expect(
+        await fetchMoreCommunityThreads(communityId.toString(), cursor),
+      ).toEqual({
+        success: false,
+        threads: [],
+        nextCursor: null,
+        hasMore: false,
+      });
+    });
+
+    it("blocks non-members from private communities and allows owners/active members", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+
+      // Private community, non-member
+      getCommunityByIdMock.mockResolvedValueOnce({
+        _id: communityId,
+        visibility: "private",
+        ownerId: { _id: otherUserId },
+      });
+      getCommunityMembershipMock.mockResolvedValueOnce(null);
+      expect(
+        await fetchMoreCommunityThreads(communityId.toString(), cursor),
+      ).toEqual({
+        success: false,
+        threads: [],
+        nextCursor: null,
+        hasMore: false,
+      });
+
+      // Private community, active member
+      getCommunityByIdMock.mockResolvedValueOnce({
+        _id: communityId,
+        visibility: "private",
+        ownerId: { _id: otherUserId },
+      });
+      getCommunityMembershipMock.mockResolvedValueOnce({
+        status: "active",
+        role: "member",
+      });
+      getPaginatedCommunityThreadsMock.mockResolvedValueOnce({
+        threads: [{ _id: threadId }],
+        nextCursor: null,
+        hasMore: false,
+      });
+      buildThreadCardDataMock.mockResolvedValueOnce([
+        { id: threadId.toString(), text: "Private post" },
+      ]);
+
+      expect(
+        await fetchMoreCommunityThreads(communityId.toString(), cursor, 10),
+      ).toEqual({
+        success: true,
+        threads: [{ id: threadId.toString(), text: "Private post" }],
+        nextCursor: null,
+        hasMore: false,
+      });
+
+      // Public community
+      getCommunityByIdMock.mockResolvedValueOnce({
+        _id: communityId,
+        visibility: "public",
+        ownerId: { _id: otherUserId },
+      });
+      getPaginatedCommunityThreadsMock.mockResolvedValueOnce({
+        threads: [],
+        nextCursor: null,
+        hasMore: false,
+      });
+      buildThreadCardDataMock.mockResolvedValueOnce([]);
+
+      expect(
+        await fetchMoreCommunityThreads(communityId.toString(), cursor),
+      ).toEqual({
+        success: true,
+        threads: [],
+        nextCursor: null,
+        hasMore: false,
+      });
+    });
+
+    it("handles unexpected errors gracefully", async () => {
+      authMock.mockResolvedValueOnce({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockRejectedValueOnce(new Error("DB error"));
+
+      expect(
+        await fetchMoreCommunityThreads(communityId.toString(), cursor),
+      ).toEqual({
+        success: false,
+        threads: [],
+        nextCursor: null,
+        hasMore: false,
       });
     });
   });
