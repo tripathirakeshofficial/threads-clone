@@ -2,10 +2,12 @@ import { currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 
 import ThreadComposer from "@/components/forms/ThreadComposer";
-import ThreadCard from "@/components/threads/ThreadCard";
-import { getFeedThreads } from "@/database/actions/thread.actions";
+import InfiniteThreadFeed from "@/components/threads/InfiniteThreadFeed";
+import { getPaginatedFeedThreads } from "@/database/actions/thread.actions";
 import { getUserByClerkId } from "@/database/actions/user.actions";
 import { buildThreadCardData } from "@/lib/utils/thread.utils";
+
+const INITIAL_FEED_LIMIT = 10;
 
 export default async function Home() {
   const clerkUser = await currentUser();
@@ -20,7 +22,9 @@ export default async function Home() {
     redirect("/onboarding");
   }
 
-  const threads = await getFeedThreads();
+  const { threads, nextCursor, hasMore } = await getPaginatedFeedThreads({
+    limit: INITIAL_FEED_LIMIT,
+  });
 
   const feedThreads = await buildThreadCardData(threads, user._id);
 
@@ -32,15 +36,12 @@ export default async function Home() {
         <ThreadComposer />
       </div>
 
-      <div className="mt-1 flex flex-col">
-        {feedThreads.length === 0 ? (
-          <p className="no-result">No threads yet. Be the first to post!</p>
-        ) : (
-          feedThreads.map((thread) => (
-            <ThreadCard key={thread.id} {...thread} />
-          ))
-        )}
-      </div>
+      <InfiniteThreadFeed
+        initialThreads={feedThreads}
+        initialNextCursor={nextCursor}
+        initialHasMore={hasMore}
+        pageSize={INITIAL_FEED_LIMIT}
+      />
     </section>
   );
 }

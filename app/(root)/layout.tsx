@@ -24,9 +24,9 @@ const RootGroupLayout = async ({ children }: { children: ReactNode }) => {
   return (
     <>
       <Topbar />
-      <main className="flex flex-col md:grid md:grid-cols-10 md:items-start xl:grid-cols-[240px_minmax(0,1fr)_280px]">
+      <main className="flex flex-col md:grid md:h-screen md:grid-cols-10 md:items-start md:overflow-hidden xl:grid-cols-[240px_minmax(0,1fr)_280px]">
         <LeftSidebar profileUrl={profileUrl} />
-        <section className="main-container md:col-span-6 xl:col-span-1">
+        <section className="custom-scrollbar main-container md:col-span-6 xl:col-span-1">
           <div className="w-full max-w-4xl">{children}</div>
         </section>
         <RightSidebar currentUserId={existingUser._id} />

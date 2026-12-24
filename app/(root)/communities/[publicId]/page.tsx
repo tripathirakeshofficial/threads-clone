@@ -5,12 +5,17 @@ import CommunityHeader from "@/components/communities/CommunityHeader";
 import CommunityMemberDirectory from "@/components/communities/CommunityMemberDirectory";
 import CommunityTabs from "@/components/communities/CommunityTabs";
 import ThreadComposer from "@/components/forms/ThreadComposer";
-import ThreadCard from "@/components/threads/ThreadCard";
+import InfiniteThreadFeed from "@/components/threads/InfiniteThreadFeed";
 import { getActiveCommunityMembership } from "@/database/actions/community-membership.actions";
-import { getCommunityThreads } from "@/database/actions/thread.actions";
+import {
+  getPaginatedCommunityThreads,
+  type FeedCursor,
+} from "@/database/actions/thread.actions";
 import { fetchCommunityByPublicId } from "@/lib/actions/community.actions";
 import { getAuthenticatedDatabaseUser } from "@/lib/actions/community.helpers";
 import { buildThreadCardData } from "@/lib/utils/thread.utils";
+
+const INITIAL_COMMUNITY_FEED_LIMIT = 10;
 
 interface CommunityDetailPageProps {
   params: Promise<{
@@ -55,6 +60,8 @@ const CommunityDetailPage = async ({
   let canModerate = false;
   let canViewThreads = community.visibility === "public";
   let communityThreads: Awaited<ReturnType<typeof buildThreadCardData>> = [];
+  let initialNextCursor: FeedCursor | null = null;
+  let initialHasMore = false;
 
   if (activeTab === "threads") {
     const currentUser = await getAuthenticatedDatabaseUser();
@@ -80,13 +87,16 @@ const CommunityDetailPage = async ({
       canViewThreads = community.visibility === "public" || isActiveMember;
 
       if (canViewThreads) {
-        const rawThreads = await getCommunityThreads(
+        const paginated = await getPaginatedCommunityThreads(
           new Types.ObjectId(community._id),
+          { limit: INITIAL_COMMUNITY_FEED_LIMIT },
         );
         communityThreads = await buildThreadCardData(
-          rawThreads,
+          paginated.threads,
           currentUser._id,
         );
+        initialNextCursor = paginated.nextCursor;
+        initialHasMore = paginated.hasMore;
       }
     }
   }
@@ -119,23 +129,19 @@ const CommunityDetailPage = async ({
                 </div>
               )}
 
-              <div className="flex flex-col">
-                {communityThreads.length === 0 ? (
-                  <p className="no-result">
-                    {isActiveMember
-                      ? "No threads yet. Be the first to post in this community!"
-                      : "No threads in this community yet."}
-                  </p>
-                ) : (
-                  communityThreads.map((thread) => (
-                    <ThreadCard
-                      key={thread.id}
-                      {...thread}
-                      canDelete={canModerate}
-                    />
-                  ))
-                )}
-              </div>
+              <InfiniteThreadFeed
+                initialThreads={communityThreads}
+                initialNextCursor={initialNextCursor}
+                initialHasMore={initialHasMore}
+                pageSize={INITIAL_COMMUNITY_FEED_LIMIT}
+                communityId={community._id}
+                canDelete={canModerate}
+                emptyMessage={
+                  isActiveMember
+                    ? "No threads yet. Be the first to post in this community!"
+                    : "No threads in this community yet."
+                }
+              />
             </>
           )}
         </div>

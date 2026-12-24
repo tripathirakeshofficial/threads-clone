@@ -10,7 +10,10 @@ import { getCommunityById } from "@/database/actions/community.actions";
 import {
   createThread as createThreadInDatabase,
   deleteThread as deleteThreadInDatabase,
+  getPaginatedCommunityThreads,
+  getPaginatedFeedThreads,
   getThreadById,
+  type FeedCursor,
 } from "@/database/actions/thread.actions";
 import {
   getExistingUsernames,
@@ -20,6 +23,7 @@ import {
   extractHashtags,
   extractMentions,
 } from "@/lib/utils/thread-text.utils";
+import { buildThreadCardData } from "@/lib/utils/thread.utils";
 import { ThreadValidation } from "@/lib/validations/thread";
 
 // Create a thread or reply using the authenticated user's MongoDB ID.
@@ -278,6 +282,143 @@ export async function deleteThread(threadId: unknown) {
     return {
       success: false,
       message: "Unable to delete this thread. Please try again.",
+    };
+  }
+}
+
+// Fetch the next page of global feed threads for infinite scrolling.
+export async function fetchMoreFeedThreads(cursor: FeedCursor, limit = 10) {
+  const { userId } = await auth();
+
+  if (!userId) {
+    return {
+      success: false as const,
+      threads: [],
+      nextCursor: null,
+      hasMore: false,
+    };
+  }
+
+  try {
+    const user = await getUserByClerkId(userId);
+
+    if (!user) {
+      return {
+        success: false as const,
+        threads: [],
+        nextCursor: null,
+        hasMore: false,
+      };
+    }
+
+    const { threads, nextCursor, hasMore } = await getPaginatedFeedThreads({
+      limit,
+      cursor,
+    });
+
+    const feedThreads = await buildThreadCardData(threads, user._id);
+
+    return {
+      success: true as const,
+      threads: feedThreads,
+      nextCursor,
+      hasMore,
+    };
+  } catch {
+    return {
+      success: false as const,
+      threads: [],
+      nextCursor: null,
+      hasMore: false,
+    };
+  }
+}
+
+// Fetch the next page of community threads for infinite scrolling.
+export async function fetchMoreCommunityThreads(
+  communityId: string,
+  cursor: FeedCursor,
+  limit = 10,
+) {
+  const { userId } = await auth();
+
+  if (!userId || !/^[a-f\d]{24}$/i.test(communityId)) {
+    return {
+      success: false as const,
+      threads: [],
+      nextCursor: null,
+      hasMore: false,
+    };
+  }
+
+  try {
+    const user = await getUserByClerkId(userId);
+
+    if (!user) {
+      return {
+        success: false as const,
+        threads: [],
+        nextCursor: null,
+        hasMore: false,
+      };
+    }
+
+    const communityObjectId = new Types.ObjectId(communityId);
+    const community = await getCommunityById(communityObjectId);
+
+    if (!community) {
+      return {
+        success: false as const,
+        threads: [],
+        nextCursor: null,
+        hasMore: false,
+      };
+    }
+
+    if (community.visibility === "private") {
+      const isOwner =
+        community.ownerId !== null &&
+        String(community.ownerId._id) === String(user._id);
+
+      if (!isOwner) {
+        const membership = (await getCommunityMembership(
+          community._id,
+          user._id,
+        )) as { status: string; role: string } | null;
+
+        if (membership?.status !== "active") {
+          return {
+            success: false as const,
+            threads: [],
+            nextCursor: null,
+            hasMore: false,
+          };
+        }
+      }
+    }
+
+    const { threads, nextCursor, hasMore } = await getPaginatedCommunityThreads(
+      communityObjectId,
+      {
+        limit,
+        cursor,
+      },
+    );
+
+    const communityThreads = await buildThreadCardData(threads, user._id);
+
+    return {
+      success: true as const,
+      threads: communityThreads,
+      nextCursor,
+      hasMore,
+    };
+  } catch {
+    return {
+      success: false as const,
+      threads: [],
+      nextCursor: null,
+      hasMore: false,
     };
   }
 }

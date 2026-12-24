@@ -6,25 +6,25 @@ const {
   fetchCommunityByPublicIdMock,
   getAuthenticatedDatabaseUserMock,
   getActiveCommunityMembershipMock,
-  getCommunityThreadsMock,
+  getPaginatedCommunityThreadsMock,
   buildThreadCardDataMock,
   communityHeaderMock,
   communityMemberDirectoryMock,
   communityTabsMock,
   threadComposerMock,
-  threadCardMock,
+  infiniteThreadFeedMock,
 } = vi.hoisted(() => ({
   notFoundMock: vi.fn(),
   fetchCommunityByPublicIdMock: vi.fn(),
   getAuthenticatedDatabaseUserMock: vi.fn(),
   getActiveCommunityMembershipMock: vi.fn(),
-  getCommunityThreadsMock: vi.fn(),
+  getPaginatedCommunityThreadsMock: vi.fn(),
   buildThreadCardDataMock: vi.fn(),
   communityHeaderMock: vi.fn(),
   communityMemberDirectoryMock: vi.fn(),
   communityTabsMock: vi.fn(),
   threadComposerMock: vi.fn(),
-  threadCardMock: vi.fn(),
+  infiniteThreadFeedMock: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -44,7 +44,7 @@ vi.mock("@/database/actions/community-membership.actions", () => ({
 }));
 
 vi.mock("@/database/actions/thread.actions", () => ({
-  getCommunityThreads: getCommunityThreadsMock,
+  getPaginatedCommunityThreads: getPaginatedCommunityThreadsMock,
 }));
 
 vi.mock("@/lib/utils/thread.utils", () => ({
@@ -67,8 +67,8 @@ vi.mock("@/components/forms/ThreadComposer", () => ({
   default: threadComposerMock,
 }));
 
-vi.mock("@/components/threads/ThreadCard", () => ({
-  default: threadCardMock,
+vi.mock("@/components/threads/InfiniteThreadFeed", () => ({
+  default: infiniteThreadFeedMock,
 }));
 
 import CommunityDetailPage from "@/app/(root)/communities/[publicId]/page";
@@ -99,7 +99,11 @@ describe("app/(root)/communities/[publicId]/page", () => {
     });
     getAuthenticatedDatabaseUserMock.mockResolvedValue(null);
     getActiveCommunityMembershipMock.mockResolvedValue(null);
-    getCommunityThreadsMock.mockResolvedValue([]);
+    getPaginatedCommunityThreadsMock.mockResolvedValue({
+      threads: [],
+      nextCursor: null,
+      hasMore: false,
+    });
     buildThreadCardDataMock.mockResolvedValue([]);
     communityHeaderMock.mockImplementation(
       ({ community }: { community: { publicId: string; name: string } }) => (
@@ -127,11 +131,23 @@ describe("app/(root)/communities/[publicId]/page", () => {
         <div data-testid="thread-composer" data-community-id={communityId} />
       ),
     );
-    threadCardMock.mockImplementation(
-      ({ id, text }: { id: string; text?: string }) => (
-        <article data-testid="thread-card" data-id={id}>
-          {text}
-        </article>
+    infiniteThreadFeedMock.mockImplementation(
+      ({
+        initialThreads,
+      }: {
+        initialThreads: { id: string; text?: string }[];
+      }) => (
+        <div data-testid="infinite-thread-feed">
+          {initialThreads.map((thread) => (
+            <article
+              key={thread.id}
+              data-testid="thread-card"
+              data-id={thread.id}
+            >
+              {thread.text}
+            </article>
+          ))}
+        </div>
       ),
     );
   });
@@ -207,6 +223,7 @@ describe("app/(root)/communities/[publicId]/page", () => {
   it("renders composer and community threads with moderation flag for an active moderator", async () => {
     const memberId = "507f1f77bcf86cd799439099";
     const threadCards = [{ id: "t1", text: "Community thread" }];
+    const nextCursor = { createdAt: "2026-12-24T00:00:00.000Z", id: "t1" };
 
     fetchCommunityByPublicIdMock.mockResolvedValueOnce({
       success: true,
@@ -217,7 +234,11 @@ describe("app/(root)/communities/[publicId]/page", () => {
       status: "active",
       role: "moderator",
     });
-    getCommunityThreadsMock.mockResolvedValueOnce([{ _id: "t1" }]);
+    getPaginatedCommunityThreadsMock.mockResolvedValueOnce({
+      threads: [{ _id: "t1" }],
+      nextCursor,
+      hasMore: true,
+    });
     buildThreadCardDataMock.mockResolvedValueOnce(threadCards);
 
     render(
@@ -234,8 +255,12 @@ describe("app/(root)/communities/[publicId]/page", () => {
     expect(screen.getByTestId("thread-card")).toHaveTextContent(
       "Community thread",
     );
-    expect(threadCardMock.mock.calls[0][0]).toMatchObject({
-      id: "t1",
+    expect(infiniteThreadFeedMock.mock.calls[0][0]).toMatchObject({
+      initialThreads: threadCards,
+      initialNextCursor: nextCursor,
+      initialHasMore: true,
+      pageSize: 10,
+      communityId: baseCommunity._id,
       canDelete: true,
     });
   });
