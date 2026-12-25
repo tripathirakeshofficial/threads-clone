@@ -5,12 +5,16 @@ import Bottombar from "@/components/shared/Bottombar";
 import LeftSidebar from "@/components/shared/LeftSidebar";
 import RightSidebar from "@/components/shared/RightSidebar";
 import Topbar from "@/components/shared/Topbar";
+import { getUnreadActivityCount } from "@/database/actions/activity.actions";
 import { getUserByClerkId } from "@/database/actions/user.actions";
 
 const PublicLayout = async ({ children }: { children: ReactNode }) => {
   const { userId } = await auth();
 
   const user = userId ? await getUserByClerkId(userId) : null;
+  const unreadActivityCount = user?._id
+    ? await getUnreadActivityCount(user._id)
+    : 0;
 
   return (
     <>
@@ -23,7 +27,12 @@ const PublicLayout = async ({ children }: { children: ReactNode }) => {
             : "flex flex-col"
         }
       >
-        {user && <LeftSidebar profileUrl={`/@${user.username}`} />}
+        {user && (
+          <LeftSidebar
+            profileUrl={`/@${user.username}`}
+            unreadActivityCount={unreadActivityCount}
+          />
+        )}
 
         <section
           className={
@@ -38,7 +47,12 @@ const PublicLayout = async ({ children }: { children: ReactNode }) => {
         {user && <RightSidebar currentUserId={user._id} />}
       </main>
 
-      {user && <Bottombar profileUrl={`/@${user.username}`} />}
+      {user && (
+        <Bottombar
+          profileUrl={`/@${user.username}`}
+          unreadActivityCount={unreadActivityCount}
+        />
+      )}
     </>
   );
 };

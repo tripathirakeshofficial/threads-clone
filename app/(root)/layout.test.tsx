@@ -5,6 +5,7 @@ const {
   authProtectMock,
   redirectMock,
   getUserByClerkIdMock,
+  getUnreadActivityCountMock,
   topbarMock,
   leftSidebarMock,
   rightSidebarMock,
@@ -13,6 +14,7 @@ const {
   authProtectMock: vi.fn(),
   redirectMock: vi.fn(),
   getUserByClerkIdMock: vi.fn(),
+  getUnreadActivityCountMock: vi.fn(),
   topbarMock: vi.fn(),
   leftSidebarMock: vi.fn(),
   rightSidebarMock: vi.fn(),
@@ -31,6 +33,10 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/database/actions/user.actions", () => ({
   getUserByClerkId: getUserByClerkIdMock,
+}));
+
+vi.mock("@/database/actions/activity.actions", () => ({
+  getUnreadActivityCount: getUnreadActivityCountMock,
 }));
 
 vi.mock("@/components/shared/Topbar", () => ({
@@ -53,6 +59,8 @@ import RootGroupLayout from "@/app/(root)/layout";
 
 describe("app/(root)/layout", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
+    getUnreadActivityCountMock.mockResolvedValue(0);
     redirectMock.mockImplementation((url: string) => {
       throw new Error(`NEXT_REDIRECT:${url}`);
     });
@@ -79,6 +87,7 @@ describe("app/(root)/layout", () => {
       RootGroupLayout({ children: <div>Content</div> }),
     ).rejects.toThrow("UNAUTHENTICATED");
     expect(getUserByClerkIdMock).not.toHaveBeenCalled();
+    expect(getUnreadActivityCountMock).not.toHaveBeenCalled();
   });
 
   it("redirects authenticated users without a database profile to /onboarding", async () => {
@@ -92,9 +101,13 @@ describe("app/(root)/layout", () => {
     expect(redirectMock).toHaveBeenCalledWith("/onboarding");
   });
 
-  it("renders the app shell and passes profileUrl to navigation bars", async () => {
+  it("renders the app shell and passes profileUrl and unreadActivityCount to navigation bars", async () => {
     authProtectMock.mockResolvedValueOnce({ userId: "clerk_1" });
-    getUserByClerkIdMock.mockResolvedValueOnce({ username: "alice_dev" });
+    getUserByClerkIdMock.mockResolvedValueOnce({
+      _id: "user_1",
+      username: "alice_dev",
+    });
+    getUnreadActivityCountMock.mockResolvedValueOnce(3);
 
     render(
       await RootGroupLayout({
@@ -102,6 +115,7 @@ describe("app/(root)/layout", () => {
       }),
     );
 
+    expect(getUnreadActivityCountMock).toHaveBeenCalledWith("user_1");
     expect(screen.getByTestId("topbar")).toBeInTheDocument();
     expect(screen.getByTestId("right-sidebar")).toBeInTheDocument();
     expect(screen.getByTestId("left-sidebar")).toHaveAttribute(
@@ -115,9 +129,28 @@ describe("app/(root)/layout", () => {
     expect(screen.getByTestId("child-content")).toHaveTextContent("Home feed");
     expect(leftSidebarMock.mock.calls[0][0]).toEqual({
       profileUrl: "/@alice_dev",
+      unreadActivityCount: 3,
     });
     expect(bottombarMock.mock.calls[0][0]).toEqual({
       profileUrl: "/@alice_dev",
+      unreadActivityCount: 3,
+    });
+  });
+
+  it("defaults unreadActivityCount to 0 when user has no _id", async () => {
+    authProtectMock.mockResolvedValueOnce({ userId: "clerk_1" });
+    getUserByClerkIdMock.mockResolvedValueOnce({ username: "alice_dev" });
+
+    render(
+      await RootGroupLayout({
+        children: <div data-testid="child-content">Home feed</div>,
+      }),
+    );
+
+    expect(getUnreadActivityCountMock).not.toHaveBeenCalled();
+    expect(leftSidebarMock.mock.calls[0][0]).toEqual({
+      profileUrl: "/@alice_dev",
+      unreadActivityCount: 0,
     });
   });
 });

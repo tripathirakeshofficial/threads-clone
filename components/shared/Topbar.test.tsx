@@ -40,8 +40,16 @@ vi.mock("@clerk/nextjs", () => ({
       {children}
     </div>
   ),
-  SignOutButton: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="sign-out-button">{children}</div>
+  SignOutButton: ({
+    children,
+    redirectUrl,
+  }: {
+    children: React.ReactNode;
+    redirectUrl?: string;
+  }) => (
+    <div data-testid="sign-out-button" data-redirect-url={redirectUrl}>
+      {children}
+    </div>
   ),
 }));
 
@@ -109,12 +117,14 @@ describe("components/shared/Topbar", () => {
     expect(screen.queryByTestId("sign-out-button")).not.toBeInTheDocument();
   });
 
-  it("renders the sign-out button and hides sign-in/sign-up when signed in", () => {
+  it("renders the sign-out button with redirectUrl and hides sign-in/sign-up when signed in", () => {
     authState.signedIn = true;
 
     render(<Topbar />);
 
-    expect(screen.getByTestId("sign-out-button")).toBeInTheDocument();
+    const signOut = screen.getByTestId("sign-out-button");
+    expect(signOut).toBeInTheDocument();
+    expect(signOut).toHaveAttribute("data-redirect-url", "/sign-in");
     expect(screen.getByAltText("logout")).toHaveAttribute(
       "src",
       "/assets/logout.svg",

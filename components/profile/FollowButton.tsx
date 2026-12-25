@@ -56,8 +56,8 @@ export default function FollowButton({
 
   const buttonClasses =
     status === "none"
-      ? "bg-white text-black hover:bg-neutral-200"
-      : "border border-neutral-800 bg-neutral-900/80 text-white hover:bg-neutral-800";
+      ? "bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+      : "border border-neutral-300 bg-neutral-100 text-neutral-900 hover:bg-neutral-200 dark:border-neutral-800 dark:bg-neutral-900/80 dark:text-white dark:hover:bg-neutral-800";
 
   return (
     <div className={`flex flex-col gap-1.5 ${fullWidth ? "w-full" : ""}`}>
@@ -72,7 +72,9 @@ export default function FollowButton({
         {isPending ? "Updating..." : label}
       </button>
 
-      {error && <p className="text-xs text-red-400">{error}</p>}
+      {error && (
+        <p className="text-xs text-red-500 dark:text-red-400">{error}</p>
+      )}
     </div>
   );
 }

@@ -1,12 +1,28 @@
+import { Types } from "mongoose";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { connectToDatabaseMock, threadAggregateMock } = vi.hoisted(() => ({
+const {
+  connectToDatabaseMock,
+  threadAggregateMock,
+  communityFindMock,
+  selectMock,
+  leanMock,
+} = vi.hoisted(() => ({
   connectToDatabaseMock: vi.fn(),
   threadAggregateMock: vi.fn(),
+  communityFindMock: vi.fn(),
+  selectMock: vi.fn(),
+  leanMock: vi.fn(),
 }));
 
 vi.mock("@/database", () => ({
   default: connectToDatabaseMock,
+}));
+
+vi.mock("@/database/models/community.model", () => ({
+  default: {
+    find: communityFindMock,
+  },
 }));
 
 vi.mock("@/database/models/thread.model", () => ({
@@ -28,6 +44,9 @@ describe("database/actions/hashtag-search.actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     connectToDatabaseMock.mockResolvedValue(undefined);
+    communityFindMock.mockReturnValue({ select: selectMock });
+    selectMock.mockReturnValue({ lean: leanMock });
+    leanMock.mockResolvedValue([]);
   });
 
   describe("normalizeHashtagQuery", () => {
@@ -39,7 +58,7 @@ describe("database/actions/hashtag-search.actions", () => {
   });
 
   describe("getTrendingHashtags", () => {
-    it("aggregates only global top-level thread hashtags and clamps limit", async () => {
+    it("aggregates hashtags across non-private threads and clamps limit", async () => {
       const trending = [
         { tag: "nextjs", count: 5 },
         { tag: "react", count: 3 },
@@ -49,11 +68,11 @@ describe("database/actions/hashtag-search.actions", () => {
       const result = await getTrendingHashtags(5);
 
       expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
+      expect(communityFindMock).toHaveBeenCalledWith({ visibility: "private" });
+      expect(selectMock).toHaveBeenCalledWith("_id");
       expect(threadAggregateMock).toHaveBeenCalledWith([
         {
           $match: {
-            parentId: null,
-            communityId: null,
             hashtags: { $exists: true, $ne: [] },
           },
         },
@@ -75,6 +94,21 @@ describe("database/actions/hashtag-search.actions", () => {
         },
       ]);
       expect(result).toEqual(trending);
+    });
+
+    it("excludes private community ids when private communities exist", async () => {
+      const privateCommunityId = new Types.ObjectId();
+      leanMock.mockResolvedValueOnce([{ _id: privateCommunityId }]);
+      threadAggregateMock.mockResolvedValueOnce([]);
+
+      await getTrendingHashtags(5);
+
+      expect(threadAggregateMock.mock.calls[0][0][0]).toEqual({
+        $match: {
+          hashtags: { $exists: true, $ne: [] },
+          communityId: { $nin: [privateCommunityId] },
+        },
+      });
     });
 
     it("clamps limit between 1 and MAX_HASHTAG_LIMIT with default fallback", async () => {
@@ -113,25 +147,28 @@ describe("database/actions/hashtag-search.actions", () => {
       ).toEqual([]);
 
       expect(connectToDatabaseMock).not.toHaveBeenCalled();
+      expect(communityFindMock).not.toHaveBeenCalled();
       expect(threadAggregateMock).not.toHaveBeenCalled();
     });
 
-    it("runs a global top-level prefix aggregation sorted by count and tag name", async () => {
+    it("runs a non-private prefix aggregation sorted by count and tag name", async () => {
+      const privateCommunityId = new Types.ObjectId();
       const mockSuggestions = [
         { tag: "nextjs", count: 5 },
         { tag: "nextauth", count: 2 },
       ];
+      leanMock.mockResolvedValueOnce([{ _id: privateCommunityId }]);
       threadAggregateMock.mockResolvedValue(mockSuggestions);
 
       const result = await searchHashtags("  #Nex  ", 3);
 
       expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
+      expect(communityFindMock).toHaveBeenCalledWith({ visibility: "private" });
       expect(threadAggregateMock).toHaveBeenCalledWith([
         {
           $match: {
-            parentId: null,
-            communityId: null,
             hashtags: /^nex/,
+            communityId: { $nin: [privateCommunityId] },
           },
         },
         { $unwind: "$hashtags" },
