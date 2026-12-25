@@ -5,12 +5,13 @@ const {
   authMock,
   revalidatePathMock,
   getUserByClerkIdMock,
-  getExistingUsernamesMock,
   getThreadByIdMock,
   createThreadInDbMock,
   deleteThreadInDbMock,
   getPaginatedFeedThreadsMock,
   getPaginatedCommunityThreadsMock,
+  filterAllowedMentionsMock,
+  canUserReplyToThreadMock,
   buildThreadCardDataMock,
   getCommunityByIdMock,
   getCommunityMembershipMock,
@@ -19,12 +20,13 @@ const {
   authMock: vi.fn(),
   revalidatePathMock: vi.fn(),
   getUserByClerkIdMock: vi.fn(),
-  getExistingUsernamesMock: vi.fn(),
   getThreadByIdMock: vi.fn(),
   createThreadInDbMock: vi.fn(),
   deleteThreadInDbMock: vi.fn(),
   getPaginatedFeedThreadsMock: vi.fn(),
   getPaginatedCommunityThreadsMock: vi.fn(),
+  filterAllowedMentionsMock: vi.fn(),
+  canUserReplyToThreadMock: vi.fn(),
   buildThreadCardDataMock: vi.fn(),
   getCommunityByIdMock: vi.fn(),
   getCommunityMembershipMock: vi.fn(),
@@ -41,7 +43,11 @@ vi.mock("next/cache", () => ({
 
 vi.mock("@/database/actions/user.actions", () => ({
   getUserByClerkId: getUserByClerkIdMock,
-  getExistingUsernames: getExistingUsernamesMock,
+}));
+
+vi.mock("@/database/actions/settings.actions", () => ({
+  filterAllowedMentions: filterAllowedMentionsMock,
+  canUserReplyToThread: canUserReplyToThreadMock,
 }));
 
 vi.mock("@/database/actions/thread.actions", () => ({
@@ -85,7 +91,8 @@ describe("lib/actions/thread.actions", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    getExistingUsernamesMock.mockResolvedValue([]);
+    filterAllowedMentionsMock.mockResolvedValue([]);
+    canUserReplyToThreadMock.mockResolvedValue({ allowed: true });
   });
 
   describe("createThread", () => {
@@ -144,14 +151,54 @@ describe("lib/actions/thread.actions", () => {
       expect(createThreadInDbMock).not.toHaveBeenCalled();
     });
 
+    it("rejects replies when replyAudience policy blocks the viewer", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({
+        _id: userId,
+        username: "rakesh",
+      });
+      getThreadByIdMock.mockResolvedValue({
+        _id: parentThreadId,
+        author: { _id: otherUserId, username: "alice" },
+        replyAudience: "mentioned",
+        mentions: ["bob"],
+      });
+      canUserReplyToThreadMock.mockResolvedValueOnce({
+        allowed: false,
+        reason: "Only people mentioned by @alice can reply.",
+      });
+
+      const result = await createThread({
+        text: "Can I reply?",
+        parentId: parentThreadId.toString(),
+      });
+
+      expect(canUserReplyToThreadMock).toHaveBeenCalledWith({
+        viewerId: userId,
+        viewerUsername: "rakesh",
+        threadAuthorId: otherUserId,
+        threadAuthorUsername: "alice",
+        replyAudience: "mentioned",
+        mentions: ["bob"],
+      });
+      expect(result).toEqual({
+        success: false,
+        message: "Only people mentioned by @alice can reply.",
+      });
+      expect(createThreadInDbMock).not.toHaveBeenCalled();
+    });
+
     it("creates a root thread and revalidates home path only", async () => {
       authMock.mockResolvedValue({ userId: "clerk_123" });
-      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getUserByClerkIdMock.mockResolvedValue({
+        _id: userId,
+        defaultReplyAudience: "following",
+      });
       createThreadInDbMock.mockResolvedValue({ _id: threadId });
 
       const result = await createThread({ text: "  First post  " });
 
-      expect(getExistingUsernamesMock).not.toHaveBeenCalled();
+      expect(filterAllowedMentionsMock).not.toHaveBeenCalled();
       expect(createThreadInDbMock).toHaveBeenCalledWith({
         text: "First post",
         media: [],
@@ -160,6 +207,7 @@ describe("lib/actions/thread.actions", () => {
         authorId: userId,
         parentId: null,
         communityId: null,
+        replyAudience: "following",
       });
       expect(revalidatePathMock).toHaveBeenCalledTimes(1);
       expect(revalidatePathMock).toHaveBeenCalledWith("/");
@@ -169,17 +217,17 @@ describe("lib/actions/thread.actions", () => {
       });
     });
 
-    it("verifies candidate mentions against existing users and persists normalized hashtags", async () => {
+    it("filters candidate mentions by allowMentions policy and persists normalized hashtags", async () => {
       authMock.mockResolvedValue({ userId: "clerk_123" });
       getUserByClerkIdMock.mockResolvedValue({ _id: userId });
-      getExistingUsernamesMock.mockResolvedValue(["alice"]);
+      filterAllowedMentionsMock.mockResolvedValue(["alice"]);
       createThreadInDbMock.mockResolvedValue({ _id: threadId });
 
       const result = await createThread({
         text: "Shoutout @Alice and @ghost_user for #NextJS #nextjs",
       });
 
-      expect(getExistingUsernamesMock).toHaveBeenCalledWith([
+      expect(filterAllowedMentionsMock).toHaveBeenCalledWith(userId, [
         "alice",
         "ghost_user",
       ]);
@@ -191,6 +239,7 @@ describe("lib/actions/thread.actions", () => {
         authorId: userId,
         parentId: null,
         communityId: null,
+        replyAudience: "everyone",
       });
       expect(result).toEqual({
         success: true,
@@ -200,8 +249,18 @@ describe("lib/actions/thread.actions", () => {
 
     it("creates a reply and revalidates both home and parent thread paths", async () => {
       authMock.mockResolvedValue({ userId: "clerk_123" });
-      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
-      getThreadByIdMock.mockResolvedValue({ _id: parentThreadId });
+      getUserByClerkIdMock.mockResolvedValue({
+        _id: userId,
+        username: "rakesh",
+        defaultReplyAudience: "mentioned",
+      });
+      getThreadByIdMock.mockResolvedValue({
+        _id: parentThreadId,
+        author: { _id: otherUserId, username: "alice" },
+        replyAudience: "everyone",
+        mentions: [],
+        communityId: null,
+      });
       createThreadInDbMock.mockResolvedValue({ _id: threadId });
 
       const result = await createThread({
@@ -217,6 +276,7 @@ describe("lib/actions/thread.actions", () => {
         authorId: userId,
         parentId: parentThreadId,
         communityId: null,
+        replyAudience: "everyone",
       });
       expect(revalidatePathMock).toHaveBeenCalledWith("/");
       expect(revalidatePathMock).toHaveBeenCalledWith(
@@ -280,6 +340,7 @@ describe("lib/actions/thread.actions", () => {
         authorId: userId,
         parentId: null,
         communityId,
+        replyAudience: "everyone",
       });
       expect(revalidatePathMock).toHaveBeenCalledWith("/");
       expect(revalidatePathMock).toHaveBeenCalledWith("/communities/comm_1");

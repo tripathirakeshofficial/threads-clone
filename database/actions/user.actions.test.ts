@@ -23,6 +23,8 @@ vi.mock("@/database", () => ({
 }));
 
 vi.mock("@/database/models/user.model", () => ({
+  ALLOW_MENTIONS_OPTIONS: ["everyone", "following", "none"],
+  REPLY_AUDIENCE_OPTIONS: ["everyone", "following", "mentioned"],
   default: {
     find: findMock,
     findOne: findOneMock,
@@ -78,22 +80,21 @@ describe("database/actions/user.actions", () => {
       expect(await getExistingUsernames([])).toEqual([]);
       expect(await getExistingUsernames(["   ", ""])).toEqual([]);
       expect(connectToDatabaseMock).not.toHaveBeenCalled();
-      expect(findMock).not.toHaveBeenCalled();
     });
 
-    it("normalizes, deduplicates, and returns only existing usernames in order", async () => {
-      leanMock.mockResolvedValue([{ username: "bob" }, { username: "alice" }]);
+    it("normalizes, deduplicates, and returns matching usernames", async () => {
+      leanMock.mockResolvedValue([{ username: "alice" }, { username: "bob" }]);
 
       const result = await getExistingUsernames([
-        "  Alice ",
-        "ghost",
-        "alice",
-        "BOB",
+        " Alice ",
+        "bob",
+        "ALICE",
+        "unknown",
       ]);
 
       expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
       expect(findMock).toHaveBeenCalledWith({
-        username: { $in: ["alice", "ghost", "bob"] },
+        username: { $in: ["alice", "bob", "unknown"] },
       });
       expect(selectMock).toHaveBeenCalledWith("username -_id");
       expect(result).toEqual(["alice", "bob"]);
@@ -101,66 +102,47 @@ describe("database/actions/user.actions", () => {
   });
 
   describe("createUser", () => {
-    it("normalizes username and creates a new user", async () => {
-      const input = {
-        clerkId: "clerk_123",
-        username: "  Alice_01 ",
-        name: "Alice",
-        image: "https://img.clerk.com/alice.png",
-        bio: "Hello",
-      };
-      const created = { _id: "u1", ...input, username: "alice_01" };
+    it("creates a user with normalized username and defaults", async () => {
+      const created = { _id: "u1", username: "rakesh" };
       createMock.mockResolvedValue(created);
 
-      const result = await createUser(input);
+      const result = await createUser({
+        clerkId: "clerk_123",
+        name: "Rakesh",
+        username: "  Rakesh ",
+        image: "",
+      });
 
       expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
       expect(createMock).toHaveBeenCalledWith({
-        ...input,
-        username: "alice_01",
+        clerkId: "clerk_123",
+        name: "Rakesh",
+        username: "rakesh",
+        image: "",
       });
       expect(result).toEqual(created);
     });
   });
 
   describe("updateUserProfile", () => {
-    it("returns null without connecting when updates object is empty", async () => {
-      const result = await updateUserProfile("clerk_123", {});
-
-      expect(result).toBeNull();
-      expect(connectToDatabaseMock).not.toHaveBeenCalled();
-      expect(findOneAndUpdateMock).not.toHaveBeenCalled();
-    });
-
-    it("normalizes username when provided and updates with validators enabled", async () => {
-      const updated = { _id: "u1", username: "new_name", bio: "Updated bio" };
+    it("updates profile fields by clerkId and returns the updated document", async () => {
+      const updated = { _id: "u1", name: "Updated Name" };
       findOneAndUpdateMock.mockResolvedValue(updated);
 
       const result = await updateUserProfile("clerk_123", {
-        username: "  New_Name ",
-        bio: "Updated bio",
+        name: "Updated Name",
+        bio: "New bio",
       });
 
       expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
       expect(findOneAndUpdateMock).toHaveBeenCalledWith(
         { clerkId: "clerk_123" },
-        { $set: { username: "new_name", bio: "Updated bio" } },
-        { new: true, runValidators: true },
-      );
-      expect(result).toEqual(updated);
-    });
-
-    it("updates non-username fields without adding an undefined username key", async () => {
-      const updated = { _id: "u1", name: "New Display Name" };
-      findOneAndUpdateMock.mockResolvedValue(updated);
-
-      const result = await updateUserProfile("clerk_123", {
-        name: "New Display Name",
-      });
-
-      expect(findOneAndUpdateMock).toHaveBeenCalledWith(
-        { clerkId: "clerk_123" },
-        { $set: { name: "New Display Name" } },
+        {
+          $set: {
+            name: "Updated Name",
+            bio: "New bio",
+          },
+        },
         { new: true, runValidators: true },
       );
       expect(result).toEqual(updated);

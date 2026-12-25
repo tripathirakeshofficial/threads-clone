@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import connectToDatabase from "@/database";
 import Like from "@/database/models/like.model";
 import Thread, { type IThreadMedia } from "@/database/models/thread.model";
+import type { ReplyAudienceOption } from "@/database/models/user.model";
 
 export {
   searchThreads,
@@ -23,6 +24,7 @@ export interface ThreadRecord {
   media?: IThreadMedia[];
   mentions?: string[];
   hashtags?: string[];
+  replyAudience?: ReplyAudienceOption;
   createdAt: Date;
   updatedAt: Date;
   parentId: Types.ObjectId | null;
@@ -32,6 +34,7 @@ export interface ThreadRecord {
     name: string;
     username: string;
     image: string;
+    hideLikeCounts?: boolean;
   } | null;
 }
 
@@ -124,6 +127,7 @@ export async function createThread(data: {
   authorId: Types.ObjectId;
   parentId?: Types.ObjectId | null;
   communityId?: Types.ObjectId | null;
+  replyAudience?: ReplyAudienceOption;
 }) {
   await connectToDatabase();
 
@@ -139,6 +143,7 @@ export async function createThread(data: {
         author: data.authorId,
         parentId: data.parentId ?? null,
         communityId: data.communityId ?? null,
+        replyAudience: data.replyAudience ?? "everyone",
       });
     } catch (error) {
       if (
@@ -160,7 +165,7 @@ export async function getFeedThreads(): Promise<ThreadRecord[]> {
     communityId: null,
   })
     .sort({ createdAt: -1 })
-    .populate("author", "name username image")
+    .populate("author", "name username image hideLikeCounts")
     .lean<ThreadRecord[]>();
 }
 
@@ -194,7 +199,7 @@ export async function getPaginatedFeedThreads(options?: {
   const rows = await Thread.find(filter)
     .sort({ createdAt: -1, _id: -1 })
     .limit(limit + 1)
-    .populate("author", "name username image")
+    .populate("author", "name username image hideLikeCounts")
     .lean<ThreadRecord[]>();
 
   const hasMore = rows.length > limit;
@@ -227,7 +232,7 @@ export async function getCommunityThreads(
     parentId: null,
   })
     .sort({ createdAt: -1 })
-    .populate("author", "name username image")
+    .populate("author", "name username image hideLikeCounts")
     .lean<ThreadRecord[]>();
 }
 
@@ -264,7 +269,7 @@ export async function getPaginatedCommunityThreads(
   const rows = await Thread.find(filter)
     .sort({ createdAt: -1, _id: -1 })
     .limit(limit + 1)
-    .populate("author", "name username image")
+    .populate("author", "name username image hideLikeCounts")
     .lean<ThreadRecord[]>();
 
   const hasMore = rows.length > limit;
@@ -297,7 +302,7 @@ export async function getUserThreads(
     parentId: null,
   })
     .sort({ createdAt: -1 })
-    .populate("author", "name username image")
+    .populate("author", "name username image hideLikeCounts")
     .lean<ThreadRecord[]>();
 }
 
@@ -320,7 +325,7 @@ export async function getThreadById(
   await connectToDatabase();
 
   return Thread.findById(threadId)
-    .populate("author", "name username image")
+    .populate("author", "name username image hideLikeCounts")
     .lean<ThreadRecord | null>();
 }
 
@@ -338,7 +343,7 @@ export async function getThreadByPublicId(
     .populate({
       path: "author",
       match: { username },
-      select: "name username image",
+      select: "name username image hideLikeCounts",
     })
     .lean<ThreadRecord | null>();
 }
@@ -351,7 +356,7 @@ export async function getThreadReplies(
 
   return Thread.find({ parentId })
     .sort({ createdAt: 1 })
-    .populate("author", "name username image")
+    .populate("author", "name username image hideLikeCounts")
     .lean<ThreadRecord[]>();
 }
 

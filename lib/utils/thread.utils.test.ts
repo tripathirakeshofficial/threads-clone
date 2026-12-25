@@ -1,16 +1,25 @@
 import { Types } from "mongoose";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getLikeCountsMock, getLikedThreadIdsMock, getReplySummariesMock } =
-  vi.hoisted(() => ({
-    getLikeCountsMock: vi.fn(),
-    getLikedThreadIdsMock: vi.fn(),
-    getReplySummariesMock: vi.fn(),
-  }));
+const {
+  getLikeCountsMock,
+  getLikedThreadIdsMock,
+  getReplySummariesMock,
+  getUserInteractionControlsMock,
+} = vi.hoisted(() => ({
+  getLikeCountsMock: vi.fn(),
+  getLikedThreadIdsMock: vi.fn(),
+  getReplySummariesMock: vi.fn(),
+  getUserInteractionControlsMock: vi.fn(),
+}));
 
 vi.mock("@/database/actions/like.actions", () => ({
   getLikeCounts: getLikeCountsMock,
   getLikedThreadIds: getLikedThreadIdsMock,
+}));
+
+vi.mock("@/database/actions/settings.actions", () => ({
+  getUserInteractionControls: getUserInteractionControlsMock,
 }));
 
 vi.mock("@/database/actions/thread.actions", () => ({
@@ -30,6 +39,11 @@ describe("lib/utils/thread.utils", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getReplySummariesMock.mockResolvedValue({});
+    getUserInteractionControlsMock.mockResolvedValue({
+      allowMentions: "everyone",
+      defaultReplyAudience: "everyone",
+      hideLikeCounts: false,
+    });
   });
 
   it("returns an empty array without querying likes or replies when no valid threads exist", async () => {
@@ -54,6 +68,7 @@ describe("lib/utils/thread.utils", () => {
     expect(getLikeCountsMock).not.toHaveBeenCalled();
     expect(getLikedThreadIdsMock).not.toHaveBeenCalled();
     expect(getReplySummariesMock).not.toHaveBeenCalled();
+    expect(getUserInteractionControlsMock).not.toHaveBeenCalled();
   });
 
   it("maps valid threads with like counts, liked state, mentions, and reply summaries for an authenticated user", async () => {
@@ -94,6 +109,7 @@ describe("lib/utils/thread.utils", () => {
             name: "Alice",
             username: "alice",
             image: "https://img.clerk.com/alice.png",
+            hideLikeCounts: false,
           },
         },
         {
@@ -130,6 +146,7 @@ describe("lib/utils/thread.utils", () => {
       replyThreadId,
     ]);
     expect(getReplySummariesMock).toHaveBeenCalledWith([rootThreadId]);
+    expect(getUserInteractionControlsMock).toHaveBeenCalledWith(currentUserId);
 
     expect(result).toEqual([
       {
@@ -144,6 +161,7 @@ describe("lib/utils/thread.utils", () => {
         currentUserId: currentUserId.toString(),
         likeCount: 5,
         isLiked: true,
+        hideLikeCount: false,
         replyCount: 2,
         latestReply,
         author: {
@@ -164,6 +182,7 @@ describe("lib/utils/thread.utils", () => {
         currentUserId: currentUserId.toString(),
         likeCount: 0,
         isLiked: false,
+        hideLikeCount: false,
         replyCount: 0,
         latestReply: null,
         author: {
@@ -173,6 +192,70 @@ describe("lib/utils/thread.utils", () => {
         },
       },
     ]);
+  });
+
+  it("sets hideLikeCount when either the viewer or the author hides like counts", async () => {
+    const otherAuthorId = new Types.ObjectId();
+    const secondThreadId = new Types.ObjectId();
+
+    getLikeCountsMock.mockResolvedValue({
+      [rootThreadId.toString()]: 10,
+      [secondThreadId.toString()]: 4,
+    });
+    getLikedThreadIdsMock.mockResolvedValue([]);
+    getUserInteractionControlsMock.mockResolvedValueOnce({
+      allowMentions: "everyone",
+      defaultReplyAudience: "everyone",
+      hideLikeCounts: true,
+    });
+
+    const viewerHiddenResult = await buildThreadCardData(
+      [
+        {
+          _id: rootThreadId,
+          publicId: "pub_1",
+          text: "Post 1",
+          createdAt,
+          parentId: null,
+          author: {
+            _id: authorId,
+            name: "Alice",
+            username: "alice",
+            image: "https://img.clerk.com/alice.png",
+            hideLikeCounts: false,
+          },
+        },
+      ],
+      currentUserId,
+    );
+    expect(viewerHiddenResult[0].hideLikeCount).toBe(true);
+
+    getUserInteractionControlsMock.mockResolvedValueOnce({
+      allowMentions: "everyone",
+      defaultReplyAudience: "everyone",
+      hideLikeCounts: false,
+    });
+
+    const authorHiddenResult = await buildThreadCardData(
+      [
+        {
+          _id: secondThreadId,
+          publicId: "pub_2",
+          text: "Post 2",
+          createdAt,
+          parentId: null,
+          author: {
+            _id: otherAuthorId,
+            name: "Bob",
+            username: "bob",
+            image: "https://img.clerk.com/bob.png",
+            hideLikeCounts: true,
+          },
+        },
+      ],
+      currentUserId,
+    );
+    expect(authorHiddenResult[0].hideLikeCount).toBe(true);
   });
 
   it("skips getLikedThreadIds and sets empty currentUserId for guests", async () => {
@@ -193,6 +276,7 @@ describe("lib/utils/thread.utils", () => {
             name: "Alice",
             username: "alice",
             image: "https://img.clerk.com/alice.png",
+            hideLikeCounts: true,
           },
         },
       ],
@@ -201,11 +285,13 @@ describe("lib/utils/thread.utils", () => {
 
     expect(getLikeCountsMock).toHaveBeenCalledWith([rootThreadId]);
     expect(getLikedThreadIdsMock).not.toHaveBeenCalled();
+    expect(getUserInteractionControlsMock).not.toHaveBeenCalled();
     expect(getReplySummariesMock).toHaveBeenCalledWith([rootThreadId]);
     expect(result[0]).toMatchObject({
       currentUserId: "",
       likeCount: 3,
       isLiked: false,
+      hideLikeCount: true,
       replyCount: 0,
       latestReply: null,
       media: [],

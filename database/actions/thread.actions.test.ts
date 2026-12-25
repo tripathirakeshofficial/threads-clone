@@ -141,6 +141,7 @@ describe("database/actions/thread.actions", () => {
         author: authorId,
         parentId: null,
         communityId: null,
+        replyAudience: "everyone",
       });
       expect(result).toEqual(created);
     });
@@ -165,6 +166,7 @@ describe("database/actions/thread.actions", () => {
         author: authorId,
         parentId: null,
         communityId: null,
+        replyAudience: "everyone",
       });
     });
 
@@ -193,6 +195,7 @@ describe("database/actions/thread.actions", () => {
         author: authorId,
         parentId: rootId,
         communityId: null,
+        replyAudience: "everyone",
       });
       expect(result).toEqual(created);
     });
@@ -257,7 +260,7 @@ describe("database/actions/thread.actions", () => {
       expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
       expect(populateMock).toHaveBeenCalledWith(
         "author",
-        "name username image",
+        "name username image hideLikeCounts",
       );
       expect(result).toEqual(threads);
     });
@@ -342,7 +345,7 @@ describe("database/actions/thread.actions", () => {
       expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
       expect(populateMock).toHaveBeenCalledWith(
         "author",
-        "name username image",
+        "name username image hideLikeCounts",
       );
       expect(result).toEqual(threads);
     });
@@ -408,7 +411,7 @@ describe("database/actions/thread.actions", () => {
       expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
       expect(populateMock).toHaveBeenCalledWith(
         "author",
-        "name username image",
+        "name username image hideLikeCounts",
       );
       expect(result).toEqual(threads);
     });
@@ -434,7 +437,7 @@ describe("database/actions/thread.actions", () => {
       expect(threadFindByIdMock).toHaveBeenCalledWith(rootId.toString());
       expect(populateMock).toHaveBeenCalledWith(
         "author",
-        "name username image",
+        "name username image hideLikeCounts",
       );
       expect(result).toEqual(thread);
     });
@@ -452,7 +455,7 @@ describe("database/actions/thread.actions", () => {
       expect(populateMock).toHaveBeenCalledWith({
         path: "author",
         match: { username: "alice" },
-        select: "name username image",
+        select: "name username image hideLikeCounts",
       });
       expect(result).toEqual(thread);
     });
@@ -469,7 +472,7 @@ describe("database/actions/thread.actions", () => {
       expect(sortMock).toHaveBeenCalledWith({ createdAt: 1 });
       expect(populateMock).toHaveBeenCalledWith(
         "author",
-        "name username image",
+        "name username image hideLikeCounts",
       );
       expect(result).toEqual(replies);
     });
