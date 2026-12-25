@@ -7,6 +7,8 @@ export interface IUser extends Document {
   bio: string;
   image: string;
   isPrivate: boolean;
+  lastCheckedActivityAt: Date | null;
+  readActivityIds: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -50,6 +52,14 @@ const UserSchema = new Schema<IUser>(
     isPrivate: {
       type: Boolean,
       default: false,
+    },
+    lastCheckedActivityAt: {
+      type: Date,
+      default: null,
+    },
+    readActivityIds: {
+      type: [String],
+      default: [],
     },
   },
   {

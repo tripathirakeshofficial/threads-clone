@@ -3,6 +3,7 @@ import "server-only";
 import { type PipelineStage, type Types } from "mongoose";
 
 import connectToDatabase from "@/database";
+import Thread from "@/database/models/thread.model";
 import User, { type IUser } from "@/database/models/user.model";
 
 export interface SearchUserResult {
@@ -128,7 +129,8 @@ const runPaginatedUserSearch = async (
   };
 };
 
-// Retrieve suggested public user profiles excluding the current user.
+// Retrieve suggested public user profiles excluding the current user,
+// sorted by (threads posted + mentions posted) descending.
 export async function getSuggestedUsers(
   currentUserId: IUser["_id"],
   limit = 5,
@@ -137,11 +139,62 @@ export async function getSuggestedUsers(
 
   await connectToDatabase();
 
-  return User.find({ _id: { $ne: currentUserId } })
+  const candidates = await User.find({ _id: { $ne: currentUserId } })
     .select("name username image")
-    .sort({ _id: -1 })
-    .limit(safeLimit)
     .lean<SearchUserResult[]>();
+
+  if (candidates.length === 0) {
+    return [];
+  }
+
+  const candidateIds = candidates.map((user) => user._id);
+
+  const threadStats = await Thread.aggregate<{
+    _id: Types.ObjectId;
+    threadsCount: number;
+    mentionsCount: number;
+  }>([
+    {
+      $match: {
+        author: { $in: candidateIds },
+      },
+    },
+    {
+      $group: {
+        _id: "$author",
+        threadsCount: { $sum: 1 },
+        mentionsCount: {
+          $sum: { $size: { $ifNull: ["$mentions", []] } },
+        },
+      },
+    },
+  ]);
+
+  const scoreByUserId = new Map<string, number>();
+  for (const stat of threadStats) {
+    scoreByUserId.set(
+      String(stat._id),
+      (stat.threadsCount ?? 0) + (stat.mentionsCount ?? 0),
+    );
+  }
+
+  return candidates
+    .sort((a, b) => {
+      const scoreA = scoreByUserId.get(String(a._id)) ?? 0;
+      const scoreB = scoreByUserId.get(String(b._id)) ?? 0;
+
+      if (scoreB !== scoreA) {
+        return scoreB - scoreA;
+      }
+
+      const usernameCompare = a.username.localeCompare(b.username);
+      if (usernameCompare !== 0) {
+        return usernameCompare;
+      }
+
+      return String(b._id).localeCompare(String(a._id));
+    })
+    .slice(0, safeLimit);
 }
 
 // Search public user profiles by name or username.

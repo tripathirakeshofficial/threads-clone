@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { usePathnameMock } = vi.hoisted(() => ({
@@ -10,8 +10,16 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@clerk/nextjs", () => ({
-  SignOutButton: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="sign-out-button">{children}</div>
+  SignOutButton: ({
+    children,
+    redirectUrl,
+  }: {
+    children: React.ReactNode;
+    redirectUrl?: string;
+  }) => (
+    <div data-testid="sign-out-button" data-redirect-url={redirectUrl}>
+      {children}
+    </div>
   ),
 }));
 
@@ -47,6 +55,7 @@ vi.mock("@/constants", () => ({
   sidebarLinks: [
     { imgURL: "/assets/home.svg", route: "/", label: "Home" },
     { imgURL: "/assets/search.svg", route: "/search", label: "Search" },
+    { imgURL: "/assets/activity.svg", route: "/activity", label: "Activity" },
     {
       imgURL: "/assets/create.svg",
       route: "/create-thread",
@@ -64,7 +73,7 @@ describe("components/shared/LeftSidebar", () => {
     usePathnameMock.mockReturnValue("/");
   });
 
-  it("renders all links with full labels, profileUrl, and the logout button", () => {
+  it("renders all links with full labels, profileUrl, and the logout button with redirectUrl", () => {
     render(<LeftSidebar profileUrl="/@alice" />);
 
     const homeLink = screen.getByRole("link", { name: /home/i });
@@ -83,7 +92,9 @@ describe("components/shared/LeftSidebar", () => {
     expect(homeLink).toHaveClass("bg-primary-500");
     expect(searchLink).not.toHaveAttribute("aria-current");
 
-    expect(screen.getByTestId("sign-out-button")).toBeInTheDocument();
+    const signOut = screen.getByTestId("sign-out-button");
+    expect(signOut).toBeInTheDocument();
+    expect(signOut).toHaveAttribute("data-redirect-url", "/sign-in");
     expect(screen.getByRole("button", { name: "Logout" })).toBeInTheDocument();
   });
 
@@ -109,5 +120,47 @@ describe("components/shared/LeftSidebar", () => {
     const profileLink = screen.getByRole("link", { name: /profile/i });
     expect(profileLink).toHaveAttribute("aria-current", "page");
     expect(profileLink).toHaveClass("bg-primary-500");
+  });
+
+  it("renders unread activity badge, clamps at 99+, and syncs via threads:activity-read", () => {
+    const { rerender } = render(
+      <LeftSidebar profileUrl="/@alice" unreadActivityCount={3} />,
+    );
+
+    expect(screen.getByLabelText("3 unread activities")).toHaveTextContent("3");
+
+    // Delta decrement
+    act(() => {
+      fireEvent(
+        window,
+        new CustomEvent("threads:activity-read", { detail: { delta: -1 } }),
+      );
+    });
+    expect(screen.getByLabelText("2 unread activities")).toHaveTextContent("2");
+
+    // Explicit unreadCount
+    act(() => {
+      fireEvent(
+        window,
+        new CustomEvent("threads:activity-read", {
+          detail: { unreadCount: 120 },
+        }),
+      );
+    });
+    expect(screen.getByLabelText("120 unread activities")).toHaveTextContent(
+      "99+",
+    );
+
+    // Fallback reset to 0 when event has no detail
+    act(() => {
+      fireEvent(window, new CustomEvent("threads:activity-read"));
+    });
+    expect(
+      screen.queryByLabelText(/unread activities/i),
+    ).not.toBeInTheDocument();
+
+    // Prop updates still sync
+    rerender(<LeftSidebar profileUrl="/@alice" unreadActivityCount={5} />);
+    expect(screen.getByLabelText("5 unread activities")).toHaveTextContent("5");
   });
 });

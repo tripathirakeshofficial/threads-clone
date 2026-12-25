@@ -4,23 +4,63 @@ import { SignOutButton } from "@clerk/nextjs";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import { sidebarLinks } from "@/constants";
 
-interface LeftSidebarProps {
-  profileUrl: string;
+const ACTIVITY_READ_EVENT = "threads:activity-read";
+
+interface ActivityReadEventDetail {
+  unreadCount?: number;
+  delta?: number;
 }
 
-const LeftSidebar = ({ profileUrl }: LeftSidebarProps) => {
+interface LeftSidebarProps {
+  profileUrl: string;
+  unreadActivityCount?: number;
+}
+
+const LeftSidebar = ({
+  profileUrl,
+  unreadActivityCount = 0,
+}: LeftSidebarProps) => {
   const pathname = usePathname();
+  const [badgeCount, setBadgeCount] = useState(unreadActivityCount);
+
+  useEffect(() => {
+    setBadgeCount(unreadActivityCount);
+  }, [unreadActivityCount]);
+
+  useEffect(() => {
+    const handleActivityRead = (event: Event) => {
+      const customEvent = event as CustomEvent<ActivityReadEventDetail>;
+      const detail = customEvent.detail;
+
+      if (typeof detail?.unreadCount === "number") {
+        setBadgeCount(Math.max(0, detail.unreadCount));
+      } else if (typeof detail?.delta === "number") {
+        setBadgeCount((prev) => Math.max(0, prev + detail.delta!));
+      } else {
+        setBadgeCount(0);
+      }
+    };
+
+    window.addEventListener(ACTIVITY_READ_EVENT, handleActivityRead);
+    return () => {
+      window.removeEventListener(ACTIVITY_READ_EVENT, handleActivityRead);
+    };
+  }, []);
+
   const isSettingsActive =
     pathname === "/settings" || pathname.startsWith("/settings/");
+  const badgeLabel = badgeCount > 99 ? "99+" : String(badgeCount);
 
   return (
     <section className="custom-scrollbar leftsidebar">
       <div className="flex w-full flex-1 flex-col gap-3.5 px-4">
         {sidebarLinks.map((link) => {
           const isProfileLink = link.label === "Profile";
+          const isActivityLink = link.route === "/activity";
           const href = isProfileLink ? profileUrl : link.route;
 
           const isActive = isProfileLink
@@ -53,6 +93,18 @@ const LeftSidebar = ({ profileUrl }: LeftSidebarProps) => {
               >
                 {link.label}
               </p>
+              {isActivityLink && badgeCount > 0 && (
+                <span
+                  aria-label={`${badgeCount} unread activities`}
+                  className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[11px] font-semibold leading-none tabular-nums max-lg:hidden ${
+                    isActive
+                      ? "bg-white text-primary-500"
+                      : "bg-primary-500 text-white"
+                  }`}
+                >
+                  {badgeLabel}
+                </span>
+              )}
             </Link>
           );
         })}
@@ -82,7 +134,7 @@ const LeftSidebar = ({ profileUrl }: LeftSidebarProps) => {
           </span>
         </Link>
 
-        <SignOutButton>
+        <SignOutButton redirectUrl="/sign-in">
           <button
             type="button"
             className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3.5 py-2.5 text-small-medium text-light-2 hover:bg-dark-3"

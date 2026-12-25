@@ -50,7 +50,7 @@ const Topbar = () => {
 
         <Show when="signed-in">
           <div className="block md:hidden">
-            <SignOutButton>
+            <SignOutButton redirectUrl="/sign-in">
               <button type="button" className="flex cursor-pointer">
                 <Image
                   src="/assets/logout.svg"

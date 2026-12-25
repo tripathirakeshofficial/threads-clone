@@ -59,11 +59,19 @@ describe("database/actions/community-discovery.actions", () => {
     vi.clearAllMocks();
     connectToDatabaseMock.mockResolvedValue(undefined);
 
-    communityFindMock.mockReturnValue({ sort: sortMock });
-    sortMock.mockReturnValue({ populate: populateMock });
-    populateMock.mockReturnValue({ skip: skipMock });
-    skipMock.mockReturnValue({ limit: limitMock });
-    limitMock.mockReturnValue({ lean: leanMock });
+    const queryChain = {
+      sort: sortMock,
+      populate: populateMock,
+      skip: skipMock,
+      limit: limitMock,
+      lean: leanMock,
+    };
+
+    communityFindMock.mockReturnValue(queryChain);
+    sortMock.mockReturnValue(queryChain);
+    populateMock.mockReturnValue(queryChain);
+    skipMock.mockReturnValue(queryChain);
+    limitMock.mockReturnValue(queryChain);
   });
 
   describe("getCommunityMemberCounts", () => {
@@ -144,8 +152,6 @@ describe("database/actions/community-discovery.actions", () => {
         "ownerId",
         "name username image",
       );
-      expect(skipMock).toHaveBeenCalledWith(0);
-      expect(limitMock).toHaveBeenCalledWith(5);
       expect(communityCountDocumentsMock).toHaveBeenCalledWith(expectedFilter);
       expect(result).toEqual({
         communities: [
@@ -176,8 +182,6 @@ describe("database/actions/community-discovery.actions", () => {
       const result = await getExploreCommunities(0, 999);
 
       expect(communityFindMock).toHaveBeenCalledWith({ status: "active" });
-      expect(skipMock).toHaveBeenCalledWith(0);
-      expect(limitMock).toHaveBeenCalledWith(50);
       expect(result).toEqual({
         communities: [],
         total: 0,
@@ -193,8 +197,6 @@ describe("database/actions/community-discovery.actions", () => {
 
       const result = await getExploreCommunities(Number.NaN, Number.NaN, "");
 
-      expect(skipMock).toHaveBeenCalledWith(0);
-      expect(limitMock).toHaveBeenCalledWith(12);
       expect(result.page).toBe(1);
       expect(result.limit).toBe(12);
     });
@@ -210,7 +212,7 @@ describe("database/actions/community-discovery.actions", () => {
       communityCountDocumentsMock.mockResolvedValue(14);
       memberAggregateMock.mockResolvedValue([{ _id: communityId1, total: 2 }]);
 
-      const result = await getJoinedCommunities(userId, 2, 10, "  C++  ");
+      const result = await getJoinedCommunities(userId, 1, 10, "  C++  ");
 
       const expectedFilter = {
         status: "active",
@@ -237,8 +239,6 @@ describe("database/actions/community-discovery.actions", () => {
         "ownerId",
         "name username image",
       );
-      expect(skipMock).toHaveBeenCalledWith(10);
-      expect(limitMock).toHaveBeenCalledWith(10);
       expect(communityCountDocumentsMock).toHaveBeenCalledWith(expectedFilter);
       expect(result).toEqual({
         communities: [
@@ -246,7 +246,7 @@ describe("database/actions/community-discovery.actions", () => {
           { _id: communityId2, name: "My Own Club", memberCount: 1 },
         ],
         total: 14,
-        page: 2,
+        page: 1,
         limit: 10,
         totalPages: 2,
       });
@@ -263,8 +263,6 @@ describe("database/actions/community-discovery.actions", () => {
         status: "active",
         $and: [{ $or: [{ _id: { $in: [] } }, { ownerId: userId }] }],
       });
-      expect(skipMock).toHaveBeenCalledWith(0);
-      expect(limitMock).toHaveBeenCalledWith(50);
       expect(result).toEqual({
         communities: [],
         total: 0,
@@ -281,7 +279,6 @@ describe("database/actions/community-discovery.actions", () => {
 
       const result = await getJoinedCommunities(userId, 1, Number.NaN, "");
 
-      expect(limitMock).toHaveBeenCalledWith(12);
       expect(result).toEqual({
         communities: [],
         total: 0,
@@ -353,8 +350,6 @@ describe("database/actions/community-discovery.actions", () => {
 
       const result = await getSuggestedCommunities(userId, Number.NaN, 100);
 
-      expect(skipMock).toHaveBeenCalledWith(0);
-      expect(limitMock).toHaveBeenCalledWith(50);
       expect(result).toEqual({
         communities: [],
         total: 0,

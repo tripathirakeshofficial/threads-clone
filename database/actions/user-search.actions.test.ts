@@ -6,6 +6,7 @@ const {
   userFindMock,
   userAggregateMock,
   userCountDocumentsMock,
+  threadAggregateMock,
   selectMock,
   sortMock,
   limitMock,
@@ -15,6 +16,7 @@ const {
   userFindMock: vi.fn(),
   userAggregateMock: vi.fn(),
   userCountDocumentsMock: vi.fn(),
+  threadAggregateMock: vi.fn(),
   selectMock: vi.fn(),
   sortMock: vi.fn(),
   limitMock: vi.fn(),
@@ -33,6 +35,12 @@ vi.mock("@/database/models/user.model", () => ({
   },
 }));
 
+vi.mock("@/database/models/thread.model", () => ({
+  default: {
+    aggregate: threadAggregateMock,
+  },
+}));
+
 import {
   getSuggestedUsers,
   searchUsers,
@@ -43,28 +51,46 @@ import {
 describe("database/actions/user-search.actions", () => {
   const currentUserId = new Types.ObjectId();
   const userId = new Types.ObjectId();
+  const secondUserId = new Types.ObjectId();
 
   beforeEach(() => {
     vi.clearAllMocks();
     connectToDatabaseMock.mockResolvedValue(undefined);
+    threadAggregateMock.mockResolvedValue([]);
 
-    userFindMock.mockReturnValue({ select: selectMock });
-    selectMock.mockReturnValue({ sort: sortMock });
-    sortMock.mockReturnValue({ limit: limitMock });
-    limitMock.mockReturnValue({ lean: leanMock });
+    const queryChain = {
+      select: selectMock,
+      sort: sortMock,
+      limit: limitMock,
+      lean: leanMock,
+    };
+
+    userFindMock.mockReturnValue(queryChain);
+    selectMock.mockReturnValue(queryChain);
+    sortMock.mockReturnValue(queryChain);
+    limitMock.mockReturnValue(queryChain);
   });
 
   describe("getSuggestedUsers", () => {
-    it("excludes the current user, sorts newest first, and clamps limit", async () => {
-      const mockUsers = [
-        {
-          _id: userId,
-          name: "Alice",
-          username: "alice",
-          image: "https://img.clerk.com/alice.png",
-        },
-      ];
-      leanMock.mockResolvedValue(mockUsers);
+    it("excludes the current user, ranks by thread and mention activity, and respects limit", async () => {
+      const alice = {
+        _id: userId,
+        name: "Alice",
+        username: "alice",
+        image: "https://img.clerk.com/alice.png",
+      };
+      const bob = {
+        _id: secondUserId,
+        name: "Bob",
+        username: "bob",
+        image: "https://img.clerk.com/bob.png",
+      };
+
+      leanMock.mockResolvedValue([alice, bob]);
+      threadAggregateMock.mockResolvedValue([
+        { _id: userId, threadsCount: 1, mentionsCount: 0 },
+        { _id: secondUserId, threadsCount: 2, mentionsCount: 3 },
+      ]);
 
       const result = await getSuggestedUsers(currentUserId, 5);
 
@@ -72,23 +98,28 @@ describe("database/actions/user-search.actions", () => {
       expect(userFindMock).toHaveBeenCalledWith({
         _id: { $ne: currentUserId },
       });
-      expect(sortMock).toHaveBeenCalledWith({ _id: -1 });
-      expect(limitMock).toHaveBeenCalledWith(5);
       expect(selectMock).toHaveBeenCalledWith("name username image");
-      expect(result).toEqual(mockUsers);
+      expect(threadAggregateMock).toHaveBeenCalledTimes(1);
+      expect(result).toEqual([bob, alice]);
     });
 
     it("clamps invalid and out-of-range limits", async () => {
-      leanMock.mockResolvedValue([]);
+      const manyUsers = Array.from({ length: 25 }, (_, i) => ({
+        _id: new Types.ObjectId(),
+        name: `User ${i}`,
+        username: `user_${i}`,
+        image: `https://img.clerk.com/user_${i}.png`,
+      }));
+      leanMock.mockResolvedValue(manyUsers);
 
-      await getSuggestedUsers(currentUserId, 0);
-      expect(limitMock).toHaveBeenLastCalledWith(5);
+      const defaultRes = await getSuggestedUsers(currentUserId, 0);
+      expect(defaultRes).toHaveLength(5);
 
-      await getSuggestedUsers(currentUserId, 999);
-      expect(limitMock).toHaveBeenLastCalledWith(20);
+      const maxRes = await getSuggestedUsers(currentUserId, 999);
+      expect(maxRes).toHaveLength(20);
 
-      await getSuggestedUsers(currentUserId, -1);
-      expect(limitMock).toHaveBeenLastCalledWith(1);
+      const minRes = await getSuggestedUsers(currentUserId, -1);
+      expect(minRes).toHaveLength(1);
     });
   });
 

@@ -1,6 +1,9 @@
 import "server-only";
 
+import { type Types } from "mongoose";
+
 import connectToDatabase from "@/database";
+import Community from "@/database/models/community.model";
 import Thread from "@/database/models/thread.model";
 
 export const MIN_HASHTAG_SEARCH_LENGTH = 3;
@@ -19,7 +22,16 @@ const escapeRegex = (value: string): string =>
 export const normalizeHashtagQuery = (value: string): string =>
   value.trim().replace(/^#/, "").toLowerCase();
 
-// Retrieve top hashtags across global top-level threads.
+const getPrivateCommunityIds = async (): Promise<Types.ObjectId[]> => {
+  const privateCommunities = await Community.find({ visibility: "private" })
+    .select("_id")
+    .lean<{ _id: Types.ObjectId }[]>();
+
+  return privateCommunities.map((community) => community._id);
+};
+
+// Retrieve top hashtags across non-private threads and replies,
+// excluding hashtags from private communities.
 export async function getTrendingHashtags(
   limit = DEFAULT_HASHTAG_LIMIT,
 ): Promise<HashtagSuggestion[]> {
@@ -30,12 +42,15 @@ export async function getTrendingHashtags(
 
   await connectToDatabase();
 
+  const privateCommunityIds = await getPrivateCommunityIds();
+
   return Thread.aggregate<HashtagSuggestion>([
     {
       $match: {
-        parentId: null,
-        communityId: null,
         hashtags: { $exists: true, $ne: [] },
+        ...(privateCommunityIds.length > 0
+          ? { communityId: { $nin: privateCommunityIds } }
+          : {}),
       },
     },
     { $unwind: "$hashtags" },
@@ -57,7 +72,7 @@ export async function getTrendingHashtags(
   ]);
 }
 
-// Suggest existing hashtags from global top-level threads matching a prefix,
+// Suggest existing hashtags from non-private threads and replies matching a prefix,
 // ordered by usage count descending and alphabetically on ties.
 export async function searchHashtags(
   query: string,
@@ -83,12 +98,15 @@ export async function searchHashtags(
 
   await connectToDatabase();
 
+  const privateCommunityIds = await getPrivateCommunityIds();
+
   return Thread.aggregate<HashtagSuggestion>([
     {
       $match: {
-        parentId: null,
-        communityId: null,
         hashtags: prefixRegex,
+        ...(privateCommunityIds.length > 0
+          ? { communityId: { $nin: privateCommunityIds } }
+          : {}),
       },
     },
     { $unwind: "$hashtags" },

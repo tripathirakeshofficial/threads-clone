@@ -71,6 +71,35 @@ export const getCommunityMemberCounts = async (
   return counts;
 };
 
+// Attach computed member counts and sort descending by member count.
+const rankCommunitiesByMemberCount = async <
+  T extends { _id: unknown; createdAt?: Date | string },
+>(
+  communities: T[],
+) => {
+  const memberCounts = await getCommunityMemberCounts(communities);
+
+  return communities
+    .map((community) => ({
+      ...community,
+      memberCount: memberCounts[String(community._id)] ?? 1,
+    }))
+    .sort((a, b) => {
+      if (b.memberCount !== a.memberCount) {
+        return b.memberCount - a.memberCount;
+      }
+
+      const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+
+      if (bTime !== aTime) {
+        return bTime - aTime;
+      }
+
+      return String(b._id).localeCompare(String(a._id));
+    });
+};
+
 // Retrieve all active Communities for the Explore view and RightSidebar.
 export const getExploreCommunities = async (
   page = 1,
@@ -92,25 +121,23 @@ export const getExploreCommunities = async (
     ...getSearchFilter(searchTerm),
   };
 
-  const [communities, total] = await Promise.all([
+  const [allCommunities, total] = await Promise.all([
     Community.find(filter)
       .sort({ createdAt: -1, _id: -1 })
       .populate("ownerId", "name username image")
-      .skip((normalizedPage - 1) * normalizedLimit)
-      .limit(normalizedLimit)
       .lean(),
     Community.countDocuments(filter),
   ]);
 
-  const memberCounts = await getCommunityMemberCounts(communities);
-
-  const communitiesWithCounts = communities.map((community) => ({
-    ...community,
-    memberCount: memberCounts[String(community._id)] ?? 1,
-  }));
+  const rankedCommunities = await rankCommunitiesByMemberCount(allCommunities);
+  const startIndex = (normalizedPage - 1) * normalizedLimit;
+  const communities = rankedCommunities.slice(
+    startIndex,
+    startIndex + normalizedLimit,
+  );
 
   return {
-    communities: communitiesWithCounts,
+    communities,
     total,
     page: normalizedPage,
     limit: normalizedLimit,
@@ -152,25 +179,23 @@ export const getJoinedCommunities = async (
     ],
   };
 
-  const [communities, total] = await Promise.all([
+  const [allCommunities, total] = await Promise.all([
     Community.find(filter)
       .sort({ createdAt: -1, _id: -1 })
       .populate("ownerId", "name username image")
-      .skip((normalizedPage - 1) * normalizedLimit)
-      .limit(normalizedLimit)
       .lean(),
     Community.countDocuments(filter),
   ]);
 
-  const memberCounts = await getCommunityMemberCounts(communities);
-
-  const communitiesWithCounts = communities.map((community) => ({
-    ...community,
-    memberCount: memberCounts[String(community._id)] ?? 1,
-  }));
+  const rankedCommunities = await rankCommunitiesByMemberCount(allCommunities);
+  const startIndex = (normalizedPage - 1) * normalizedLimit;
+  const communities = rankedCommunities.slice(
+    startIndex,
+    startIndex + normalizedLimit,
+  );
 
   return {
-    communities: communitiesWithCounts,
+    communities,
     total,
     page: normalizedPage,
     limit: normalizedLimit,
@@ -206,25 +231,23 @@ export const getSuggestedCommunities = async (
     ...getSearchFilter(searchTerm),
   };
 
-  const [communities, total] = await Promise.all([
+  const [allCommunities, total] = await Promise.all([
     Community.find(filter)
       .sort({ createdAt: -1, _id: -1 })
       .populate("ownerId", "name username image")
-      .skip((normalizedPage - 1) * normalizedLimit)
-      .limit(normalizedLimit)
       .lean(),
     Community.countDocuments(filter),
   ]);
 
-  const memberCounts = await getCommunityMemberCounts(communities);
-
-  const communitiesWithCounts = communities.map((community) => ({
-    ...community,
-    memberCount: memberCounts[String(community._id)] ?? 1,
-  }));
+  const rankedCommunities = await rankCommunitiesByMemberCount(allCommunities);
+  const startIndex = (normalizedPage - 1) * normalizedLimit;
+  const communities = rankedCommunities.slice(
+    startIndex,
+    startIndex + normalizedLimit,
+  );
 
   return {
-    communities: communitiesWithCounts,
+    communities,
     total,
     page: normalizedPage,
     limit: normalizedLimit,
