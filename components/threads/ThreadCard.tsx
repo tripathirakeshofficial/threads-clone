@@ -52,6 +52,7 @@ interface ThreadCardProps {
   community?: ThreadCardCommunity | null;
   likeCount: number;
   isLiked: boolean;
+  hideLikeCount?: boolean;
   replyCount?: number;
   latestReply?: ThreadCardLatestReply | null;
   author: {
@@ -75,6 +76,7 @@ const ThreadCard = ({
   community = null,
   likeCount: initialLikeCount,
   isLiked: initialIsLiked,
+  hideLikeCount = false,
   replyCount = 0,
   latestReply = null,
   author,
@@ -250,7 +252,7 @@ const ThreadCard = ({
               <span aria-hidden="true" className="text-lg leading-none">
                 {isLiked ? "♥" : "♡"}
               </span>
-              <span>{likeCount}</span>
+              {!hideLikeCount && <span>{likeCount}</span>}
             </button>
 
             {!isReply && (

@@ -6,6 +6,7 @@ import {
   getLikeCounts,
   getLikedThreadIds,
 } from "@/database/actions/like.actions";
+import { getUserInteractionControls } from "@/database/actions/settings.actions";
 import {
   getReplySummaries,
   type LatestReplyPreview,
@@ -18,6 +19,7 @@ interface ThreadAuthor {
   name: string;
   username: string;
   image: string;
+  hideLikeCounts?: boolean;
 }
 
 interface ThreadInput {
@@ -43,6 +45,7 @@ export interface ThreadCardData {
   currentUserId: string;
   likeCount: number;
   isLiked: boolean;
+  hideLikeCount: boolean;
   replyCount: number;
   latestReply: LatestReplyPreview | null;
   author: {
@@ -74,19 +77,24 @@ export async function buildThreadCardData(
     .filter((thread) => thread.parentId === null)
     .map((thread) => new Types.ObjectId(String(thread._id)));
 
-  // Guests can see like counts but cannot have liked-thread records.
-  const [likeCounts, likedThreadIds, replySummaries] = await Promise.all([
-    getLikeCounts(threadIds),
-    currentUserId
-      ? getLikedThreadIds(currentUserId, threadIds)
-      : Promise.resolve([]),
-    rootThreadIds.length > 0
-      ? getReplySummaries(rootThreadIds)
-      : Promise.resolve<Record<string, ReplySummary>>({}),
-  ]);
+  // Guests can see like counts (unless author hides them) but cannot have liked-thread records.
+  const [likeCounts, likedThreadIds, replySummaries, viewerControls] =
+    await Promise.all([
+      getLikeCounts(threadIds),
+      currentUserId
+        ? getLikedThreadIds(currentUserId, threadIds)
+        : Promise.resolve([]),
+      rootThreadIds.length > 0
+        ? getReplySummaries(rootThreadIds)
+        : Promise.resolve<Record<string, ReplySummary>>({}),
+      currentUserId
+        ? getUserInteractionControls(currentUserId)
+        : Promise.resolve(null),
+    ]);
 
   const likedThreadIdSet = new Set(likedThreadIds);
   const currentUserIdString = currentUserId ? String(currentUserId) : "";
+  const viewerHidesLikeCounts = Boolean(viewerControls?.hideLikeCounts);
 
   return validThreads.map((thread) => {
     const id = String(thread._id);
@@ -107,6 +115,8 @@ export async function buildThreadCardData(
       currentUserId: currentUserIdString,
       likeCount: likeCounts[id] ?? 0,
       isLiked: likedThreadIdSet.has(id),
+      hideLikeCount:
+        viewerHidesLikeCounts || Boolean(thread.author.hideLikeCounts),
       replyCount: replySummary?.replyCount ?? 0,
       latestReply: replySummary?.latestReply ?? null,
       author: {

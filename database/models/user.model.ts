@@ -1,5 +1,19 @@
 import mongoose, { Schema, type Document, type Model } from "mongoose";
 
+export const ALLOW_MENTIONS_OPTIONS = [
+  "everyone",
+  "following",
+  "none",
+] as const;
+export type AllowMentionsOption = (typeof ALLOW_MENTIONS_OPTIONS)[number];
+
+export const REPLY_AUDIENCE_OPTIONS = [
+  "everyone",
+  "following",
+  "mentioned",
+] as const;
+export type ReplyAudienceOption = (typeof REPLY_AUDIENCE_OPTIONS)[number];
+
 export interface IUser extends Document {
   clerkId: string;
   username: string;
@@ -7,6 +21,9 @@ export interface IUser extends Document {
   bio: string;
   image: string;
   isPrivate: boolean;
+  allowMentions: AllowMentionsOption;
+  defaultReplyAudience: ReplyAudienceOption;
+  hideLikeCounts: boolean;
   lastCheckedActivityAt: Date | null;
   readActivityIds: string[];
   createdAt: Date;
@@ -50,6 +67,20 @@ const UserSchema = new Schema<IUser>(
       trim: true,
     },
     isPrivate: {
+      type: Boolean,
+      default: false,
+    },
+    allowMentions: {
+      type: String,
+      enum: ALLOW_MENTIONS_OPTIONS,
+      default: "everyone",
+    },
+    defaultReplyAudience: {
+      type: String,
+      enum: REPLY_AUDIENCE_OPTIONS,
+      default: "everyone",
+    },
+    hideLikeCounts: {
       type: Boolean,
       default: false,
     },

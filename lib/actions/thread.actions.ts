@@ -8,6 +8,10 @@ import { UTApi } from "uploadthing/server";
 import { getCommunityMembership } from "@/database/actions/community-membership.actions";
 import { getCommunityById } from "@/database/actions/community.actions";
 import {
+  canUserReplyToThread,
+  filterAllowedMentions,
+} from "@/database/actions/settings.actions";
+import {
   createThread as createThreadInDatabase,
   deleteThread as deleteThreadInDatabase,
   getPaginatedCommunityThreads,
@@ -15,10 +19,7 @@ import {
   getThreadById,
   type FeedCursor,
 } from "@/database/actions/thread.actions";
-import {
-  getExistingUsernames,
-  getUserByClerkId,
-} from "@/database/actions/user.actions";
+import { getUserByClerkId } from "@/database/actions/user.actions";
 import {
   extractHashtags,
   extractMentions,
@@ -74,6 +75,24 @@ export async function createThread(values: unknown) {
         };
       }
 
+      const replyPermission = await canUserReplyToThread({
+        viewerId: user._id,
+        viewerUsername: user.username,
+        threadAuthorId: parentThread.author?._id ?? null,
+        threadAuthorUsername: parentThread.author?.username ?? null,
+        replyAudience: parentThread.replyAudience,
+        mentions: parentThread.mentions,
+      });
+
+      if (!replyPermission.allowed) {
+        return {
+          success: false,
+          message:
+            replyPermission.reason ??
+            "You are not allowed to reply to this thread.",
+        };
+      }
+
       // Replies always inherit their parent thread's community.
       effectiveCommunityId = parentThread.communityId ?? null;
     }
@@ -116,7 +135,7 @@ export async function createThread(values: unknown) {
     const hashtags = extractHashtags(text);
     const mentions =
       candidateMentions.length > 0
-        ? await getExistingUsernames(candidateMentions)
+        ? await filterAllowedMentions(user._id, candidateMentions)
         : [];
 
     await createThreadInDatabase({
@@ -127,6 +146,9 @@ export async function createThread(values: unknown) {
       authorId: user._id,
       parentId: parentId ? new Types.ObjectId(parentId) : null,
       communityId: effectiveCommunityId,
+      replyAudience: parentId
+        ? "everyone"
+        : (user.defaultReplyAudience ?? "everyone"),
     });
 
     revalidatePath("/");

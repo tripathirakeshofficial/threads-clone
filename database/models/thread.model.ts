@@ -1,6 +1,10 @@
 import mongoose, { Schema, Types, type Document, type Model } from "mongoose";
 
 import {
+  REPLY_AUDIENCE_OPTIONS,
+  type ReplyAudienceOption,
+} from "@/database/models/user.model";
+import {
   MAX_THREAD_HASHTAGS,
   MAX_THREAD_MENTIONS,
 } from "@/lib/utils/thread-text.utils";
@@ -17,6 +21,7 @@ export interface IThread extends Document {
   author: Types.ObjectId;
   parentId: Types.ObjectId | null;
   communityId: Types.ObjectId | null;
+  replyAudience: ReplyAudienceOption;
   media: IThreadMedia[];
   mentions: string[];
   hashtags: string[];
@@ -68,6 +73,11 @@ const ThreadSchema = new Schema<IThread>(
       type: Schema.Types.ObjectId,
       ref: "Community",
       default: null,
+    },
+    replyAudience: {
+      type: String,
+      enum: REPLY_AUDIENCE_OPTIONS,
+      default: "everyone",
     },
     media: {
       type: [ThreadMediaSchema],
