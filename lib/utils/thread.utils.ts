@@ -149,8 +149,8 @@ export async function buildThreadCardData(
     currentUserId
       ? getLikedThreadIds(currentUserId, threadIds)
       : Promise.resolve([]),
-    rootThreadIds.length > 0
-      ? getReplySummaries(rootThreadIds)
+    threadIds.length > 0
+      ? getReplySummaries(threadIds)
       : Promise.resolve<Record<string, ReplySummary>>({}),
     rootThreadIds.length > 0
       ? getRepostCounts(rootThreadIds)

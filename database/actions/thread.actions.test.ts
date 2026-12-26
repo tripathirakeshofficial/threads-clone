@@ -79,9 +79,13 @@ import {
   getPaginatedCommunityThreads,
   getPaginatedFeedThreads,
   getReplySummaries,
+  getThreadAncestors,
   getThreadById,
   getThreadByPublicId,
+  getThreadByPublicIdAnyDepth,
   getThreadReplies,
+  getThreadRepliesByParentIds,
+  getThreadsByIds,
   getUserThreadCount,
   getUserThreads,
 } from "@/database/actions/thread.actions";
@@ -125,7 +129,11 @@ describe("database/actions/thread.actions", () => {
     sortMock.mockReturnValue({ populate: populateMock, limit: limitMock });
     limitMock.mockReturnValue({ populate: populateMock });
     populateMock.mockReturnValue({ lean: leanMock });
-    selectMock.mockReturnValue({ session: sessionMock });
+    selectMock.mockReturnValue({
+      session: sessionMock,
+      lean: leanMock,
+      populate: populateMock,
+    });
     sessionMock.mockReturnValue({ lean: leanMock });
   });
 
@@ -453,6 +461,27 @@ describe("database/actions/thread.actions", () => {
       expect(result).toEqual(thread);
     });
 
+    it("getThreadsByIds returns empty array without connecting when IDs list is empty, and queries top-level threads otherwise", async () => {
+      expect(await getThreadsByIds([])).toEqual([]);
+      expect(connectToDatabaseMock).not.toHaveBeenCalled();
+
+      const threads = [{ _id: rootId, text: "Quoted" }];
+      leanMock.mockResolvedValueOnce(threads);
+
+      const result = await getThreadsByIds([rootId]);
+
+      expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
+      expect(threadFindMock).toHaveBeenCalledWith({
+        _id: { $in: [rootId] },
+        parentId: null,
+      });
+      expect(populateMock).toHaveBeenCalledWith(
+        "author",
+        "name username image hideCounts isPrivate",
+      );
+      expect(result).toEqual(threads);
+    });
+
     it("getThreadByPublicId queries top-level thread and matches author username", async () => {
       const thread = { _id: rootId, publicId: "pub_123" };
       leanMock.mockResolvedValue(thread);
@@ -471,21 +500,144 @@ describe("database/actions/thread.actions", () => {
       expect(result).toEqual(thread);
     });
 
-    it("getThreadReplies retrieves replies in chronological order", async () => {
-      const replies = [{ _id: replyId, text: "First reply" }];
+    it("getThreadByPublicIdAnyDepth queries any thread or reply by publicId and author username", async () => {
+      const reply = { _id: replyId, publicId: "rep_123", parentId: rootId };
+      leanMock.mockResolvedValueOnce(reply);
+
+      const result = await getThreadByPublicIdAnyDepth("rep_123", "alice");
+
+      expect(threadFindOneMock).toHaveBeenCalledWith({ publicId: "rep_123" });
+      expect(populateMock).toHaveBeenCalledWith({
+        path: "author",
+        match: { username: "alice" },
+        select: "name username image hideCounts isPrivate",
+      });
+      expect(result).toEqual(reply);
+    });
+
+    it("getThreadAncestors walks parentId chain from root to immediate parent and handles missing nodes and cycles", async () => {
+      expect(await getThreadAncestors(null)).toEqual([]);
+      expect(connectToDatabaseMock).not.toHaveBeenCalled();
+
+      // Multi-level root -> reply chain
+      leanMock
+        .mockResolvedValueOnce({
+          _id: replyId,
+          publicId: "rep_pub",
+          text: "Reply text",
+          media: [{ url: "https://utfs.io/f/a.png", key: "a" }],
+          parentId: rootId,
+          author: { name: "Bob", username: "bob", image: "/bob.png" },
+        })
+        .mockResolvedValueOnce({
+          _id: rootId,
+          publicId: "root_pub",
+          text: "Root text",
+          media: [],
+          parentId: null,
+          author: { name: "Alice", username: "alice", image: "/alice.png" },
+        });
+
+      const chain = await getThreadAncestors(replyId);
+      expect(chain).toEqual([
+        {
+          id: rootId.toString(),
+          publicId: "root_pub",
+          text: "Root text",
+          hasMedia: false,
+          isMissing: false,
+          author: { name: "Alice", username: "alice", image: "/alice.png" },
+        },
+        {
+          id: replyId.toString(),
+          publicId: "rep_pub",
+          text: "Reply text",
+          hasMedia: true,
+          isMissing: false,
+          author: { name: "Bob", username: "bob", image: "/bob.png" },
+        },
+      ]);
+
+      // Missing ancestor node
+      leanMock.mockResolvedValueOnce(null);
+      const missing = await getThreadAncestors(rootId);
+      expect(missing).toEqual([
+        {
+          id: rootId.toString(),
+          publicId: "",
+          text: "",
+          hasMedia: false,
+          isMissing: true,
+          author: null,
+        },
+      ]);
+
+      // Cycle detection (node points to itself)
+      leanMock.mockResolvedValueOnce({
+        _id: rootId,
+        publicId: "loop_pub",
+        text: "Loop",
+        media: [],
+        parentId: rootId,
+        author: { name: "Alice", username: "alice", image: "/alice.png" },
+      });
+      const cyclic = await getThreadAncestors(rootId);
+      expect(cyclic).toHaveLength(1);
+      expect(cyclic[0]?.publicId).toBe("loop_pub");
+    });
+
+    it("getThreadReplies returns empty array for invalid ID and retrieves replies newest first otherwise", async () => {
+      expect(await getThreadReplies("not-a-valid-id")).toEqual([]);
+      expect(connectToDatabaseMock).not.toHaveBeenCalled();
+
+      const replies = [{ _id: replyId, text: "Latest reply" }];
       leanMock.mockResolvedValue(replies);
 
       const result = await getThreadReplies(rootId.toString());
 
       expect(threadFindMock).toHaveBeenCalledWith({
-        parentId: rootId.toString(),
+        parentId: rootId,
       });
-      expect(sortMock).toHaveBeenCalledWith({ createdAt: 1 });
+      expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
       expect(populateMock).toHaveBeenCalledWith(
         "author",
         "name username image hideCounts isPrivate",
       );
       expect(result).toEqual(replies);
+    });
+
+    it("getThreadRepliesByParentIds deduplicates parentIds, groups replies newest first, and skips null parentId", async () => {
+      expect(await getThreadRepliesByParentIds([])).toEqual({});
+      expect(connectToDatabaseMock).not.toHaveBeenCalled();
+
+      const secondRootId = new Types.ObjectId();
+      const replyForRoot = {
+        _id: replyId,
+        parentId: rootId,
+        text: "Reply 1",
+      };
+      const orphanReply = {
+        _id: nestedReplyId,
+        parentId: null,
+        text: "Orphan",
+      };
+
+      leanMock.mockResolvedValueOnce([replyForRoot, orphanReply]);
+
+      const grouped = await getThreadRepliesByParentIds([
+        rootId,
+        rootId,
+        secondRootId,
+      ]);
+
+      expect(threadFindMock).toHaveBeenCalledWith({
+        parentId: { $in: [rootId, secondRootId] },
+      });
+      expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
+      expect(grouped).toEqual({
+        [rootId.toString()]: [replyForRoot],
+        [secondRootId.toString()]: [],
+      });
     });
   });
 
@@ -498,44 +650,55 @@ describe("database/actions/thread.actions", () => {
       expect(result).toEqual({});
     });
 
-    it("returns an empty object when no replies exist for the given parents", async () => {
+    it("returns zero counts when no replies exist for the given parents", async () => {
       threadAggregateMock.mockResolvedValue([]);
+      leanMock.mockResolvedValueOnce([]);
 
       const result = await getReplySummaries([rootId]);
 
       expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
       expect(threadAggregateMock).toHaveBeenCalledTimes(1);
-      expect(threadFindMock).not.toHaveBeenCalled();
-      expect(result).toEqual({});
+      expect(result).toEqual({
+        [rootId.toString()]: {
+          replyCount: 0,
+          latestReply: null,
+        },
+      });
     });
 
-    it("maps reply counts and latest reply previews including missing authors", async () => {
+    it("maps descendant reply counts and latest reply previews including missing authors", async () => {
       const secondRootId = new Types.ObjectId();
       const secondReplyId = new Types.ObjectId();
 
       threadAggregateMock.mockResolvedValue([
-        { _id: rootId, count: 3, latestReplyId: replyId },
-        { _id: secondRootId, count: 1, latestReplyId: secondReplyId },
+        { _id: rootId, latestReplyId: replyId },
+        { _id: secondRootId, latestReplyId: secondReplyId },
       ]);
-      leanMock.mockResolvedValue([
-        {
-          _id: replyId,
-          text: "Newest reply",
-          media: [{ url: "https://utfs.io/f/img.png", key: "img" }],
-          author: {
-            _id: authorId,
-            name: "Alice",
-            username: "alice",
-            image: "https://img.clerk.com/alice.png",
+      leanMock
+        .mockResolvedValueOnce([
+          {
+            _id: replyId,
+            text: "Newest reply",
+            media: [{ url: "https://utfs.io/f/img.png", key: "img" }],
+            author: {
+              _id: authorId,
+              name: "Alice",
+              username: "alice",
+              image: "https://img.clerk.com/alice.png",
+            },
           },
-        },
-        {
-          _id: secondReplyId,
-          text: "Orphan reply",
-          media: [],
-          author: null,
-        },
-      ]);
+          {
+            _id: secondReplyId,
+            text: "Orphan reply",
+            media: [],
+            author: null,
+          },
+        ])
+        .mockResolvedValueOnce([{ _id: replyId }])
+        .mockResolvedValueOnce([{ _id: nestedReplyId }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ _id: secondReplyId }])
+        .mockResolvedValueOnce([]);
 
       const result = await getReplySummaries([rootId, secondRootId]);
 
@@ -548,7 +711,7 @@ describe("database/actions/thread.actions", () => {
       );
       expect(result).toEqual({
         [rootId.toString()]: {
-          replyCount: 3,
+          replyCount: 2,
           latestReply: {
             id: replyId.toString(),
             text: "Newest reply",
@@ -570,13 +733,13 @@ describe("database/actions/thread.actions", () => {
 
   describe("deleteThread", () => {
     it("returns deletedCount 0 and ends session when target thread is not found", async () => {
-      leanMock.mockResolvedValue(null);
+      leanMock.mockResolvedValueOnce(null);
 
       const result = await deleteThread(rootId);
 
       expect(startSessionMock).toHaveBeenCalledTimes(1);
       expect(threadFindByIdMock).toHaveBeenCalledWith(rootId);
-      expect(selectMock).toHaveBeenCalledWith("_id parentId");
+      expect(selectMock).toHaveBeenCalledWith("_id");
       expect(sessionMock).toHaveBeenCalledWith(mockSession);
       expect(likeDeleteManyMock).not.toHaveBeenCalled();
       expect(repostDeleteManyMock).not.toHaveBeenCalled();
@@ -585,9 +748,10 @@ describe("database/actions/thread.actions", () => {
       expect(result).toEqual({ deletedCount: 0, deletedMediaKeys: [] });
     });
 
-    it("deletes only the reply and its likes and reposts when target has a parentId", async () => {
+    it("deletes a leaf reply and its likes and reposts when it has no descendants", async () => {
       leanMock
-        .mockResolvedValueOnce({ _id: replyId, parentId: rootId })
+        .mockResolvedValueOnce({ _id: replyId })
+        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([{ media: [{ key: "reply-img-1" }] }]);
       likeDeleteManyMock.mockResolvedValue({ deletedCount: 2 });
       repostDeleteManyMock.mockResolvedValue({ deletedCount: 0 });
@@ -595,8 +759,10 @@ describe("database/actions/thread.actions", () => {
 
       const result = await deleteThread(replyId);
 
-      expect(threadFindMock).toHaveBeenCalledTimes(1);
-      expect(threadFindMock).toHaveBeenCalledWith({
+      expect(threadFindMock).toHaveBeenNthCalledWith(1, {
+        parentId: { $in: [replyId] },
+      });
+      expect(threadFindMock).toHaveBeenNthCalledWith(2, {
         _id: { $in: [replyId] },
         "media.0": { $exists: true },
       });
@@ -621,7 +787,7 @@ describe("database/actions/thread.actions", () => {
 
     it("recursively collects descendant replies and deletes them atomically for a root thread", async () => {
       leanMock
-        .mockResolvedValueOnce({ _id: rootId, parentId: null })
+        .mockResolvedValueOnce({ _id: rootId })
         .mockResolvedValueOnce([{ _id: replyId }])
         .mockResolvedValueOnce([{ _id: nestedReplyId }, { _id: rootId }])
         .mockResolvedValueOnce([])

@@ -42,6 +42,19 @@ export interface ThreadRecord {
   } | null;
 }
 
+export interface ThreadAncestor {
+  id: string;
+  publicId: string;
+  text: string;
+  hasMedia: boolean;
+  isMissing: boolean;
+  author: {
+    name: string;
+    username: string;
+    image: string;
+  } | null;
+}
+
 export interface LatestReplyPreview {
   id: string;
   text: string;
@@ -85,23 +98,25 @@ function isPublicIdDuplicateError(error: unknown): boolean {
   );
 }
 
-// Collect a top-level thread ID and all of its descendant reply IDs.
+// Collect a thread ID and all of its descendant reply IDs.
 async function collectDescendantThreadIds(
   rootId: Types.ObjectId,
-  session: ClientSession,
+  session?: ClientSession,
 ): Promise<Types.ObjectId[]> {
   const threadIds: Types.ObjectId[] = [rootId];
   const visitedIds = new Set<string>([rootId.toString()]);
   let parentIds = [rootId];
 
   while (parentIds.length > 0) {
-    const descendants = await Thread.find({
+    const query = Thread.find({
       parentId: { $in: parentIds },
-    })
-      .select("_id")
-      .session(session)
-      .lean<{ _id: Types.ObjectId }[]>();
+    }).select("_id");
 
+    if (session) {
+      query.session(session);
+    }
+
+    const descendants = await query.lean<{ _id: Types.ObjectId }[]>();
     const nextParentIds: Types.ObjectId[] = [];
 
     for (const descendant of descendants) {
@@ -372,19 +387,139 @@ export async function getThreadByPublicId(
     .lean<ThreadRecord | null>();
 }
 
-// Retrieve replies for a thread in chronological order.
+// Retrieve any thread or nested reply using its public ID and author's username.
+export async function getThreadByPublicIdAnyDepth(
+  publicId: string,
+  username: string,
+): Promise<ThreadRecord | null> {
+  await connectToDatabase();
+
+  return Thread.findOne({ publicId })
+    .populate({
+      path: "author",
+      match: { username },
+      select: AUTHOR_SELECT,
+    })
+    .lean<ThreadRecord | null>();
+}
+
+// Walk parentId links from root to immediate parent for breadcrumb navigation.
+export async function getThreadAncestors(
+  parentId: Types.ObjectId | null,
+  maxDepth = 10,
+): Promise<ThreadAncestor[]> {
+  if (!parentId) {
+    return [];
+  }
+
+  await connectToDatabase();
+
+  const ancestorsReversed: ThreadAncestor[] = [];
+  const visitedIds = new Set<string>();
+  let currentId: Types.ObjectId | null = parentId;
+
+  while (currentId && ancestorsReversed.length < maxDepth) {
+    const idKey = currentId.toString();
+
+    if (visitedIds.has(idKey)) {
+      break;
+    }
+
+    visitedIds.add(idKey);
+
+    const node: ThreadRecord | null = await Thread.findById(currentId)
+      .select("publicId text media parentId author")
+      .populate("author", "name username image")
+      .lean<ThreadRecord | null>();
+
+    if (!node || !node.author) {
+      ancestorsReversed.push({
+        id: idKey,
+        publicId: "",
+        text: "",
+        hasMedia: false,
+        isMissing: true,
+        author: null,
+      });
+      break;
+    }
+
+    ancestorsReversed.push({
+      id: String(node._id),
+      publicId: node.publicId,
+      text: node.text,
+      hasMedia: Boolean(node.media && node.media.length > 0),
+      isMissing: false,
+      author: {
+        name: node.author.name,
+        username: node.author.username,
+        image: node.author.image,
+      },
+    });
+
+    currentId = node.parentId ?? null;
+  }
+
+  return ancestorsReversed.reverse();
+}
+
+// Retrieve direct replies for a thread, newest first.
 export async function getThreadReplies(
   parentId: string,
 ): Promise<ThreadRecord[]> {
+  if (!Types.ObjectId.isValid(parentId)) {
+    return [];
+  }
+
   await connectToDatabase();
 
-  return Thread.find({ parentId })
-    .sort({ createdAt: 1 })
+  return Thread.find({ parentId: new Types.ObjectId(parentId) })
+    .sort({ createdAt: -1 })
     .populate("author", AUTHOR_SELECT)
     .lean<ThreadRecord[]>();
 }
 
-// Batch-fetch reply counts and newest reply preview for a set of root thread IDs.
+// Batch-retrieve direct replies for multiple parent IDs, grouped by parent ID (newest first).
+export async function getThreadRepliesByParentIds(
+  parentIds: Types.ObjectId[],
+): Promise<Record<string, ThreadRecord[]>> {
+  if (parentIds.length === 0) {
+    return {};
+  }
+
+  await connectToDatabase();
+
+  const uniqueParentIds = Array.from(
+    new Map(parentIds.map((id) => [String(id), id])).values(),
+  );
+
+  const replies = await Thread.find({
+    parentId: { $in: uniqueParentIds },
+  })
+    .sort({ createdAt: -1 })
+    .populate("author", AUTHOR_SELECT)
+    .lean<ThreadRecord[]>();
+
+  const grouped: Record<string, ThreadRecord[]> = {};
+
+  for (const parentId of uniqueParentIds) {
+    grouped[String(parentId)] = [];
+  }
+
+  for (const reply of replies) {
+    if (!reply.parentId) {
+      continue;
+    }
+
+    const key = String(reply.parentId);
+    grouped[key] ??= [];
+    grouped[key].push(reply);
+  }
+
+  return grouped;
+}
+
+// Batch-fetch descendant counts and newest reply preview for a set of thread IDs.
 export async function getReplySummaries(
   parentIds: Types.ObjectId[],
 ): Promise<Record<string, ReplySummary>> {
@@ -394,55 +529,68 @@ export async function getReplySummaries(
 
   await connectToDatabase();
 
-  const grouped = await Thread.aggregate<{
+  const uniqueParentIds = Array.from(
+    new Map(parentIds.map((id) => [String(id), id])).values(),
+  );
+
+  // Direct replies for latest-reply preview lookup.
+  const directGrouped = await Thread.aggregate<{
     _id: Types.ObjectId;
-    count: number;
     latestReplyId: Types.ObjectId;
   }>([
-    { $match: { parentId: { $in: parentIds } } },
+    { $match: { parentId: { $in: uniqueParentIds } } },
     { $sort: { createdAt: -1 } },
     {
       $group: {
         _id: "$parentId",
-        count: { $sum: 1 },
         latestReplyId: { $first: "$_id" },
       },
     },
   ]);
 
-  if (grouped.length === 0) {
-    return {};
+  const latestReplyMap = new Map<string, ThreadRecord>();
+
+  if (directGrouped.length > 0) {
+    const latestReplyIds = directGrouped.map((item) => item.latestReplyId);
+    const latestReplies = await Thread.find({
+      _id: { $in: latestReplyIds },
+    })
+      .populate("author", "name username image")
+      .lean<ThreadRecord[]>();
+
+    for (const reply of latestReplies) {
+      latestReplyMap.set(String(reply._id), reply);
+    }
   }
 
-  const latestReplyIds = grouped.map((item) => item.latestReplyId);
-
-  const latestReplies = await Thread.find({
-    _id: { $in: latestReplyIds },
-  })
-    .populate("author", "name username image")
-    .lean<ThreadRecord[]>();
-
-  const latestReplyMap = new Map(
-    latestReplies.map((reply) => [String(reply._id), reply]),
+  const latestByParent = new Map<string, Types.ObjectId>(
+    directGrouped.map((item) => [String(item._id), item.latestReplyId]),
   );
 
+  // Count all descendants (direct + nested) per requested root/node ID.
   const summaries: Record<string, ReplySummary> = {};
 
-  for (const item of grouped) {
-    const reply = latestReplyMap.get(String(item.latestReplyId));
+  for (const parentId of uniqueParentIds) {
+    const key = String(parentId);
+    const subtreeIds = await collectDescendantThreadIds(parentId);
+    const descendantIds = subtreeIds.slice(1);
+    const latestId = latestByParent.get(key);
+    const latestReply = latestId ? latestReplyMap.get(String(latestId)) : null;
 
-    summaries[String(item._id)] = {
-      replyCount: item.count,
+    summaries[key] = {
+      replyCount: descendantIds.length,
       latestReply:
-        reply && reply.author
+        latestReply && latestReply.author
           ? {
-              id: String(reply._id),
-              text: reply.text,
-              hasMedia: Boolean(reply.media && reply.media.length > 0),
+              id: String(latestReply._id),
+              text: latestReply.text,
+              hasMedia: Boolean(
+                latestReply.media && latestReply.media.length > 0,
+              ),
               author: {
-                name: reply.author.name,
-                username: reply.author.username,
-                image: reply.author.image,
+                name: latestReply.author.name,
+                username: latestReply.author.username,
+                image: latestReply.author.image,
               },
             }
           : null,
@@ -452,7 +600,7 @@ export async function getReplySummaries(
   return summaries;
 }
 
-// Delete a thread and all its descendant replies, or delete one reply only.
+// Delete a thread or reply and all of its descendant replies.
 // Remove associated likes, reposts, and threads atomically in a MongoDB transaction.
 export async function deleteThread(threadId: Types.ObjectId) {
   const mongoose = await connectToDatabase();
@@ -464,23 +612,15 @@ export async function deleteThread(threadId: Types.ObjectId) {
   try {
     await session.withTransaction(async () => {
       const target = await Thread.findById(threadId)
-        .select("_id parentId")
+        .select("_id")
         .session(session)
-        .lean<{
-          _id: Types.ObjectId;
-          parentId: Types.ObjectId | null;
-        } | null>();
+        .lean<{ _id: Types.ObjectId } | null>();
 
       if (!target) {
         return;
       }
 
-      // A reply is deleted on its own. A top-level thread includes
-      // all descendants, including any nested replies.
-      const threadIds =
-        target.parentId === null
-          ? await collectDescendantThreadIds(target._id, session)
-          : [target._id];
+      const threadIds = await collectDescendantThreadIds(target._id, session);
 
       // Collect UploadThing file keys from all threads being deleted.
       const threadsWithMedia = await Thread.find({

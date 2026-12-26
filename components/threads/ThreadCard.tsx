@@ -80,6 +80,7 @@ interface ThreadCardProps {
   latestReply?: ThreadCardLatestReply | null;
   quotedThread?: QuotedThreadCardData | null;
   repostedBy?: ThreadCardRepostedBy | null;
+  onReplyClick?: () => void;
   author: {
     name: string;
     username: string;
@@ -110,6 +111,7 @@ const ThreadCard = ({
   latestReply = null,
   quotedThread = null,
   repostedBy = null,
+  onReplyClick,
   author,
 }: ThreadCardProps) => {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
@@ -269,19 +271,16 @@ const ThreadCard = ({
               <ThreadText
                 text={text}
                 mentions={mentions}
-                threadHref={isReply ? undefined : threadUrl}
+                threadHref={isReply ? threadUrl : threadUrl}
               />
             </p>
           )}
 
-          {hasMedia &&
-            (isReply ? (
-              mediaGrid
-            ) : (
-              <Link href={threadUrl} className="block">
-                {mediaGrid}
-              </Link>
-            ))}
+          {hasMedia && (
+            <Link href={threadUrl} className="block">
+              {mediaGrid}
+            </Link>
+          )}
 
           {quotedThread && <QuotedThreadCard quotedThread={quotedThread} />}
 
@@ -313,7 +312,22 @@ const ThreadCard = ({
               {!hideCounts && <span>{likeCount}</span>}
             </button>
 
-            {!isReply && (
+            {isReply && onReplyClick ? (
+              <button
+                type="button"
+                onClick={onReplyClick}
+                disabled={isGuest}
+                aria-label={`Reply to @${author.username}`}
+                className="inline-flex h-5 items-center gap-1.5 text-small-regular leading-none text-gray-500 transition-colors hover:text-light-1 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <MessageCircle
+                  strokeWidth={1.75}
+                  className="size-4 shrink-0"
+                  aria-hidden="true"
+                />
+                {!hideCounts && <span>{replyCount}</span>}
+              </button>
+            ) : (
               <Link
                 href={threadUrl}
                 aria-label={`Reply to thread (${replyCount} ${replyCount === 1 ? "reply" : "replies"})`}

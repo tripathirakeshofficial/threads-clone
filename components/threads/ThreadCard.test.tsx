@@ -292,7 +292,7 @@ describe("components/threads/ThreadCard", () => {
     ).toBeDisabled();
   });
 
-  it("renders reply text as plain text, uses fallback avatar, and omits invalid dateTime", () => {
+  it("renders reply text linked to its thread, uses fallback avatar, and omits invalid dateTime", () => {
     render(
       <ThreadCard
         {...baseProps}
@@ -303,9 +303,8 @@ describe("components/threads/ThreadCard", () => {
     );
 
     expect(
-      screen.queryByRole("link", { name: "Hello Threads!" }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText("Hello Threads!")).toBeInTheDocument();
+      screen.getByRole("link", { name: "Hello Threads!" }),
+    ).toHaveAttribute("href", "/@alice/thread/pub_123");
     expect(screen.getByAltText("Alice's profile picture")).toHaveAttribute(
       "src",
       "/assets/profile.svg",
@@ -350,7 +349,10 @@ describe("components/threads/ThreadCard", () => {
     rerender(<ThreadCard {...baseProps} isReply media={media} />);
 
     const replyImg = screen.getByAltText("Thread attachment 1 by Alice");
-    expect(replyImg.closest("a")).toBeNull();
+    expect(replyImg.closest("a")).toHaveAttribute(
+      "href",
+      "/@alice/thread/pub_123",
+    );
   });
 
   it("disables the like button with guest label when currentUserId is empty", () => {
