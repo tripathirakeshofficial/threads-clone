@@ -23,7 +23,7 @@ export interface IUser extends Document {
   isPrivate: boolean;
   allowMentions: AllowMentionsOption;
   defaultReplyAudience: ReplyAudienceOption;
-  hideLikeCounts: boolean;
+  hideCounts: boolean;
   lastCheckedActivityAt: Date | null;
   readActivityIds: string[];
   createdAt: Date;
@@ -80,7 +80,7 @@ const UserSchema = new Schema<IUser>(
       enum: REPLY_AUDIENCE_OPTIONS,
       default: "everyone",
     },
-    hideLikeCounts: {
+    hideCounts: {
       type: Boolean,
       default: false,
     },

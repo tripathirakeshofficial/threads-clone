@@ -111,7 +111,7 @@ export default async function SettingsPage({
             initialDefaultReplyAudience={
               interactionControls?.defaultReplyAudience ?? "everyone"
             }
-            initialHideLikeCounts={interactionControls?.hideLikeCounts ?? false}
+            initialHideCounts={interactionControls?.hideCounts ?? false}
           />
         </div>
       )}

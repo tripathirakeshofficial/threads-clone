@@ -1,19 +1,32 @@
 "use client";
 
-import { MessageCircle } from "lucide-react";
+import { Heart, MessageCircle, Quote, Repeat2 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 
+import QuotedThreadCard, {
+  type QuotedThreadCardData,
+} from "@/components/threads/QuotedThreadCard";
 import ThreadText from "@/components/threads/ThreadText";
 import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { useThreadActions } from "@/hooks/useThreadActions";
 import { formatRelativeTime } from "@/lib/utils";
 
-// Lazy-load the confirmation modal so Radix AlertDialog isn't bundled on every feed card
+// Lazy-load modals so Radix dialogs aren't bundled on every feed card
 const DeleteThreadDialog = dynamic(
   () => import("@/components/threads/DeleteThreadDialog"),
+  { ssr: false },
+);
+
+const QuoteThreadDialog = dynamic(
+  () => import("@/components/threads/QuoteThreadDialog"),
   { ssr: false },
 );
 
@@ -38,6 +51,12 @@ export interface ThreadCardLatestReply {
   };
 }
 
+export interface ThreadCardRepostedBy {
+  name: string;
+  username: string;
+  repostedAt: Date | string;
+}
+
 interface ThreadCardProps {
   id: string;
   publicId: string;
@@ -52,9 +71,15 @@ interface ThreadCardProps {
   community?: ThreadCardCommunity | null;
   likeCount: number;
   isLiked: boolean;
-  hideLikeCount?: boolean;
+  repostCount?: number;
+  quoteCount?: number;
+  isReposted?: boolean;
+  canRepostOrQuote?: boolean;
+  hideCounts?: boolean;
   replyCount?: number;
   latestReply?: ThreadCardLatestReply | null;
+  quotedThread?: QuotedThreadCardData | null;
+  repostedBy?: ThreadCardRepostedBy | null;
   author: {
     name: string;
     username: string;
@@ -76,12 +101,20 @@ const ThreadCard = ({
   community = null,
   likeCount: initialLikeCount,
   isLiked: initialIsLiked,
-  hideLikeCount = false,
+  repostCount: initialRepostCount = 0,
+  quoteCount = 0,
+  isReposted: initialIsReposted = false,
+  canRepostOrQuote = !isReply,
+  hideCounts = false,
   replyCount = 0,
   latestReply = null,
+  quotedThread = null,
+  repostedBy = null,
   author,
 }: ThreadCardProps) => {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [isRepostMenuOpen, setIsRepostMenuOpen] = useState(false);
+  const [isQuoteDialogOpen, setIsQuoteDialogOpen] = useState(false);
 
   const avatar = author.image || "/assets/profile.svg";
   const isOwner = Boolean(currentUserId) && authorId === currentUserId;
@@ -100,9 +133,13 @@ const ThreadCard = ({
     setErrorMessage,
     likeCount,
     isLiked,
+    repostCount,
+    isReposted,
     isDeletePending,
     isLikePending,
+    isRepostPending,
     handleLike,
+    handleRepost,
     handleDelete,
   } = useThreadActions({
     id,
@@ -111,6 +148,9 @@ const ThreadCard = ({
     threadUrl,
     initialLikeCount,
     initialIsLiked,
+    initialRepostCount,
+    initialIsReposted,
+    canRepostOrQuote,
   });
 
   const openDeleteDialog = () => {
@@ -126,6 +166,8 @@ const ThreadCard = ({
 
   const hasText = Boolean(text && text.trim().length > 0);
   const hasMedia = media.length > 0;
+  const totalShareCount = repostCount + quoteCount;
+  const canOpenRepostMenu = !isGuest && (canRepostOrQuote || isReposted);
 
   const mediaGrid = hasMedia ? (
     <div
@@ -166,6 +208,18 @@ const ThreadCard = ({
         </Link>
 
         <div className="thread-card_content">
+          {repostedBy && (
+            <div className="mb-1 flex items-center gap-1.5 text-subtle-medium text-gray-500">
+              <Repeat2 className="size-3.5" aria-hidden="true" />
+              <Link
+                href={`/@${repostedBy.username}`}
+                className="hover:text-light-2 hover:underline"
+              >
+                {repostedBy.name} reposted
+              </Link>
+            </div>
+          )}
+
           <div className="thread-card_header">
             <Link
               href={profileUrl}
@@ -229,7 +283,9 @@ const ThreadCard = ({
               </Link>
             ))}
 
-          <div className="mt-3 flex items-center gap-4">
+          {quotedThread && <QuotedThreadCard quotedThread={quotedThread} />}
+
+          <div className="mt-3 flex items-center gap-5">
             <button
               type="button"
               onClick={handleLike}
@@ -243,27 +299,104 @@ const ThreadCard = ({
                     : "Like thread"
               }
               aria-pressed={isLiked}
-              className={`flex items-center gap-1 text-small-regular transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+              className={`inline-flex h-5 items-center gap-1.5 text-small-regular leading-none transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                 isLiked
                   ? "text-red-500 hover:text-red-400"
                   : "text-gray-500 hover:text-red-400"
               }`}
             >
-              <span aria-hidden="true" className="text-lg leading-none">
-                {isLiked ? "♥" : "♡"}
-              </span>
-              {!hideLikeCount && <span>{likeCount}</span>}
+              <Heart
+                strokeWidth={1.75}
+                className={`size-4 shrink-0 ${isLiked ? "fill-current" : ""}`}
+                aria-hidden="true"
+              />
+              {!hideCounts && <span>{likeCount}</span>}
             </button>
 
             {!isReply && (
               <Link
                 href={threadUrl}
                 aria-label={`Reply to thread (${replyCount} ${replyCount === 1 ? "reply" : "replies"})`}
-                className="flex items-center gap-1 text-small-regular text-gray-500 transition-colors hover:text-light-1"
+                className="inline-flex h-5 items-center gap-1.5 text-small-regular leading-none text-gray-500 transition-colors hover:text-light-1"
               >
-                <MessageCircle className="size-4" aria-hidden="true" />
-                <span>{replyCount}</span>
+                <MessageCircle
+                  strokeWidth={1.75}
+                  className="size-4 shrink-0"
+                  aria-hidden="true"
+                />
+                {!hideCounts && <span>{replyCount}</span>}
               </Link>
+            )}
+
+            {!isReply && (
+              <Popover
+                open={isRepostMenuOpen}
+                onOpenChange={setIsRepostMenuOpen}
+              >
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    disabled={!canOpenRepostMenu}
+                    aria-disabled={isRepostPending}
+                    aria-label={
+                      isGuest
+                        ? "Sign in to repost or quote this thread"
+                        : !canRepostOrQuote && !isReposted
+                          ? "Private threads cannot be reposted or quoted"
+                          : isReposted
+                            ? "Reposted — open repost or quote options"
+                            : "Repost or quote thread"
+                    }
+                    className={`inline-flex h-5 items-center gap-1.5 text-small-regular leading-none transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                      isReposted
+                        ? "text-emerald-400 hover:text-emerald-300"
+                        : "text-gray-500 hover:text-light-1"
+                    }`}
+                  >
+                    <Repeat2
+                      strokeWidth={1.75}
+                      className="size-[18px] shrink-0"
+                      aria-hidden="true"
+                    />
+                    {!hideCounts && <span>{totalShareCount}</span>}
+                  </button>
+                </PopoverTrigger>
+
+                <PopoverContent
+                  align="start"
+                  className="w-44 border-dark-4 bg-dark-2 p-1.5 text-light-1"
+                >
+                  <button
+                    type="button"
+                    disabled={isRepostPending}
+                    onClick={() => {
+                      setIsRepostMenuOpen(false);
+                      handleRepost();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-small-medium transition-colors hover:bg-dark-3 disabled:opacity-50"
+                  >
+                    <Repeat2
+                      className={`size-4 ${isReposted ? "text-emerald-400" : ""}`}
+                      aria-hidden="true"
+                    />
+                    <span>{isReposted ? "Remove repost" : "Repost"}</span>
+                  </button>
+
+                  {canRepostOrQuote && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsRepostMenuOpen(false);
+                        setIsQuoteDialogOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-small-medium transition-colors hover:bg-dark-3"
+                    >
+                      <Quote className="size-4" aria-hidden="true" />
+                      <span>Quote</span>
+                    </button>
+                  )}
+                </PopoverContent>
+              </Popover>
             )}
           </div>
 
@@ -311,6 +444,22 @@ const ThreadCard = ({
           onOpenChange={setIsDeleteDialogOpen}
           onCancel={closeDeleteDialog}
           onConfirm={() => handleDelete(() => setIsDeleteDialogOpen(false))}
+        />
+      )}
+
+      {isQuoteDialogOpen && (
+        <QuoteThreadDialog
+          open={isQuoteDialogOpen}
+          onOpenChange={setIsQuoteDialogOpen}
+          quotedThread={{
+            id,
+            publicId,
+            text,
+            media,
+            createdAt,
+            isUnavailable: false,
+            author,
+          }}
         />
       )}
     </>

@@ -14,6 +14,7 @@ const {
   threadDeleteManyMock,
   threadAggregateMock,
   likeDeleteManyMock,
+  repostDeleteManyMock,
   sortMock,
   limitMock,
   populateMock,
@@ -33,6 +34,7 @@ const {
   threadDeleteManyMock: vi.fn(),
   threadAggregateMock: vi.fn(),
   likeDeleteManyMock: vi.fn(),
+  repostDeleteManyMock: vi.fn(),
   sortMock: vi.fn(),
   limitMock: vi.fn(),
   populateMock: vi.fn(),
@@ -60,6 +62,12 @@ vi.mock("@/database/models/thread.model", () => ({
 vi.mock("@/database/models/like.model", () => ({
   default: {
     deleteMany: likeDeleteManyMock,
+  },
+}));
+
+vi.mock("@/database/models/repost.model", () => ({
+  default: {
+    deleteMany: repostDeleteManyMock,
   },
 }));
 
@@ -140,6 +148,7 @@ describe("database/actions/thread.actions", () => {
         hashtags: [],
         author: authorId,
         parentId: null,
+        quotedThreadId: null,
         communityId: null,
         replyAudience: "everyone",
       });
@@ -165,6 +174,7 @@ describe("database/actions/thread.actions", () => {
         hashtags: ["nextjs"],
         author: authorId,
         parentId: null,
+        quotedThreadId: null,
         communityId: null,
         replyAudience: "everyone",
       });
@@ -194,6 +204,7 @@ describe("database/actions/thread.actions", () => {
         hashtags: [],
         author: authorId,
         parentId: rootId,
+        quotedThreadId: null,
         communityId: null,
         replyAudience: "everyone",
       });
@@ -260,7 +271,7 @@ describe("database/actions/thread.actions", () => {
       expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
       expect(populateMock).toHaveBeenCalledWith(
         "author",
-        "name username image hideLikeCounts",
+        "name username image hideCounts isPrivate",
       );
       expect(result).toEqual(threads);
     });
@@ -345,7 +356,7 @@ describe("database/actions/thread.actions", () => {
       expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
       expect(populateMock).toHaveBeenCalledWith(
         "author",
-        "name username image hideLikeCounts",
+        "name username image hideCounts isPrivate",
       );
       expect(result).toEqual(threads);
     });
@@ -411,7 +422,7 @@ describe("database/actions/thread.actions", () => {
       expect(sortMock).toHaveBeenCalledWith({ createdAt: -1 });
       expect(populateMock).toHaveBeenCalledWith(
         "author",
-        "name username image hideLikeCounts",
+        "name username image hideCounts isPrivate",
       );
       expect(result).toEqual(threads);
     });
@@ -437,7 +448,7 @@ describe("database/actions/thread.actions", () => {
       expect(threadFindByIdMock).toHaveBeenCalledWith(rootId.toString());
       expect(populateMock).toHaveBeenCalledWith(
         "author",
-        "name username image hideLikeCounts",
+        "name username image hideCounts isPrivate",
       );
       expect(result).toEqual(thread);
     });
@@ -455,7 +466,7 @@ describe("database/actions/thread.actions", () => {
       expect(populateMock).toHaveBeenCalledWith({
         path: "author",
         match: { username: "alice" },
-        select: "name username image hideLikeCounts",
+        select: "name username image hideCounts isPrivate",
       });
       expect(result).toEqual(thread);
     });
@@ -472,7 +483,7 @@ describe("database/actions/thread.actions", () => {
       expect(sortMock).toHaveBeenCalledWith({ createdAt: 1 });
       expect(populateMock).toHaveBeenCalledWith(
         "author",
-        "name username image hideLikeCounts",
+        "name username image hideCounts isPrivate",
       );
       expect(result).toEqual(replies);
     });
@@ -568,16 +579,18 @@ describe("database/actions/thread.actions", () => {
       expect(selectMock).toHaveBeenCalledWith("_id parentId");
       expect(sessionMock).toHaveBeenCalledWith(mockSession);
       expect(likeDeleteManyMock).not.toHaveBeenCalled();
+      expect(repostDeleteManyMock).not.toHaveBeenCalled();
       expect(threadDeleteManyMock).not.toHaveBeenCalled();
       expect(endSessionMock).toHaveBeenCalledTimes(1);
       expect(result).toEqual({ deletedCount: 0, deletedMediaKeys: [] });
     });
 
-    it("deletes only the reply and its likes when target has a parentId", async () => {
+    it("deletes only the reply and its likes and reposts when target has a parentId", async () => {
       leanMock
         .mockResolvedValueOnce({ _id: replyId, parentId: rootId })
         .mockResolvedValueOnce([{ media: [{ key: "reply-img-1" }] }]);
       likeDeleteManyMock.mockResolvedValue({ deletedCount: 2 });
+      repostDeleteManyMock.mockResolvedValue({ deletedCount: 0 });
       threadDeleteManyMock.mockResolvedValue({ deletedCount: 1 });
 
       const result = await deleteThread(replyId);
@@ -588,6 +601,10 @@ describe("database/actions/thread.actions", () => {
         "media.0": { $exists: true },
       });
       expect(likeDeleteManyMock).toHaveBeenCalledWith(
+        { threadId: { $in: [replyId] } },
+        { session: mockSession },
+      );
+      expect(repostDeleteManyMock).toHaveBeenCalledWith(
         { threadId: { $in: [replyId] } },
         { session: mockSession },
       );
@@ -610,6 +627,7 @@ describe("database/actions/thread.actions", () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([{ media: [{ key: "k1" }, { key: "k2" }] }]);
       likeDeleteManyMock.mockResolvedValue({ deletedCount: 5 });
+      repostDeleteManyMock.mockResolvedValue({ deletedCount: 2 });
       threadDeleteManyMock.mockResolvedValue({ deletedCount: 3 });
 
       const result = await deleteThread(rootId);
@@ -624,6 +642,10 @@ describe("database/actions/thread.actions", () => {
         parentId: { $in: [nestedReplyId] },
       });
       expect(likeDeleteManyMock).toHaveBeenCalledWith(
+        { threadId: { $in: [rootId, replyId, nestedReplyId] } },
+        { session: mockSession },
+      );
+      expect(repostDeleteManyMock).toHaveBeenCalledWith(
         { threadId: { $in: [rootId, replyId, nestedReplyId] } },
         { session: mockSession },
       );

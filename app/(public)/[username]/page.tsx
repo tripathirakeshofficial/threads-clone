@@ -14,7 +14,9 @@ import {
   getFollowState,
   getPendingFollowRequests,
 } from "@/database/actions/follow.actions";
+import { getUserRepostRecords } from "@/database/actions/repost.actions";
 import {
+  getThreadsByIds,
   getUserThreadCount,
   getUserThreads,
 } from "@/database/actions/thread.actions";
@@ -22,16 +24,28 @@ import {
   getUserByClerkId,
   getUserByUsername,
 } from "@/database/actions/user.actions";
-import { buildThreadCardData } from "@/lib/utils/thread.utils";
+import {
+  buildThreadCardData,
+  type ThreadCardData,
+} from "@/lib/utils/thread.utils";
 
 interface ProfilePageProps {
   params: Promise<{
     username: string;
   }>;
+  searchParams?: Promise<{
+    tab?: string;
+  }>;
 }
 
-export default async function ProfilePage({ params }: ProfilePageProps) {
+export default async function ProfilePage({
+  params,
+  searchParams,
+}: ProfilePageProps) {
   const { username: usernameParam } = await params;
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
+  const activeTab =
+    resolvedSearchParams?.tab === "reposts" ? "reposts" : "threads";
 
   // Decode the URL parameter before validating the public username.
   let decodedUsername: string;
@@ -72,22 +86,85 @@ export default async function ProfilePage({ params }: ProfilePageProps) {
   const canViewContent =
     !isPrivate || isOwner || followState.status === "active";
 
-  // Fetch threads and follow lists only when the viewer has access.
-  const [threads, threadCount, followers, following, pendingRequests] =
-    await Promise.all([
-      canViewContent ? getUserThreads(profile._id) : Promise.resolve([]),
-      getUserThreadCount(profile._id),
-      canViewContent ? getFollowersList(profileId) : Promise.resolve([]),
-      canViewContent ? getFollowingList(profileId) : Promise.resolve([]),
-      isOwner ? getPendingFollowRequests(profileId) : Promise.resolve([]),
-    ]);
+  // Fetch threads or reposts and follow lists only when the viewer has access.
+  const [
+    threads,
+    repostRecords,
+    threadCount,
+    followers,
+    following,
+    pendingRequests,
+  ] = await Promise.all([
+    canViewContent && activeTab === "threads"
+      ? getUserThreads(profile._id)
+      : Promise.resolve([]),
+    canViewContent && activeTab === "reposts"
+      ? getUserRepostRecords(profile._id, 1, 20)
+      : Promise.resolve({ items: [], isNext: false }),
+    getUserThreadCount(profile._id),
+    canViewContent ? getFollowersList(profileId) : Promise.resolve([]),
+    canViewContent ? getFollowingList(profileId) : Promise.resolve([]),
+    isOwner ? getPendingFollowRequests(profileId) : Promise.resolve([]),
+  ]);
 
-  // Guests can see like counts but cannot have liked-thread records.
-  const profileThreads = canViewContent
-    ? await buildThreadCardData(threads, viewer?._id ?? null)
-    : [];
+  let profileThreads: ThreadCardData[] = [];
+
+  if (canViewContent) {
+    if (activeTab === "threads") {
+      profileThreads = await buildThreadCardData(threads, viewer?._id ?? null);
+    } else if (repostRecords.items.length > 0) {
+      const repostedThreads = await getThreadsByIds(
+        repostRecords.items.map((item) => item.threadId),
+      );
+      const threadMap = new Map(
+        repostedThreads.map((thread) => [String(thread._id), thread]),
+      );
+
+      // Preserve repost order and skip threads whose author later became private.
+      const orderedThreads = repostRecords.items
+        .map((record) => ({
+          record,
+          thread: threadMap.get(String(record.threadId)),
+        }))
+        .filter(
+          (
+            entry,
+          ): entry is {
+            record: (typeof repostRecords.items)[number];
+            thread: NonNullable<(typeof repostedThreads)[number]>;
+          } =>
+            Boolean(
+              entry.thread &&
+              entry.thread.author &&
+              !entry.thread.author.isPrivate,
+            ),
+        );
+
+      const cards = await buildThreadCardData(
+        orderedThreads.map((entry) => entry.thread),
+        viewer?._id ?? null,
+      );
+
+      const repostedAtMap = new Map(
+        orderedThreads.map((entry) => [
+          String(entry.thread._id),
+          entry.record.createdAt,
+        ]),
+      );
+
+      profileThreads = cards.map((card) => ({
+        ...card,
+        repostedBy: {
+          name: profile.name,
+          username: profile.username,
+          repostedAt: repostedAtMap.get(card.id) ?? card.createdAt,
+        },
+      }));
+    }
+  }
 
   const avatar = profile.image || "/assets/profile.svg";
+  const baseProfileUrl = `/@${profile.username}`;
 
   return (
     <section className="flex flex-col">
@@ -197,13 +274,34 @@ export default async function ProfilePage({ params }: ProfilePageProps) {
       </div>
 
       {/* Threads-style underline tab bar */}
-      <div className="flex border-b border-dark-4">
-        <div className="flex-1 border-b-2 border-light-1 py-3 text-center text-small-semibold text-light-1">
+      <div className="flex border-b border-dark-4" role="tablist">
+        <Link
+          href={baseProfileUrl}
+          role="tab"
+          aria-selected={activeTab === "threads"}
+          className={`flex-1 py-3 text-center text-small-semibold transition-colors ${
+            activeTab === "threads"
+              ? "border-b-2 border-light-1 text-light-1"
+              : "text-gray-500 hover:text-light-2"
+          }`}
+        >
           Threads
-        </div>
+        </Link>
+        <Link
+          href={`${baseProfileUrl}?tab=reposts`}
+          role="tab"
+          aria-selected={activeTab === "reposts"}
+          className={`flex-1 py-3 text-center text-small-semibold transition-colors ${
+            activeTab === "reposts"
+              ? "border-b-2 border-light-1 text-light-1"
+              : "text-gray-500 hover:text-light-2"
+          }`}
+        >
+          Reposts
+        </Link>
       </div>
 
-      {isOwner && (
+      {isOwner && activeTab === "threads" && (
         <div className="border-b border-dark-4 py-5">
           <ThreadComposer />
         </div>
@@ -241,14 +339,18 @@ export default async function ProfilePage({ params }: ProfilePageProps) {
         ) : profileThreads.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-14 text-center">
             <p className="text-small-regular text-neutral-500">
-              {isOwner
-                ? "You haven't posted any threads yet."
-                : "No threads yet."}
+              {activeTab === "reposts"
+                ? isOwner
+                  ? "You haven't reposted any threads yet."
+                  : "No reposts yet."
+                : isOwner
+                  ? "You haven't posted any threads yet."
+                  : "No threads yet."}
             </p>
           </div>
         ) : (
           profileThreads.map((thread) => (
-            <ThreadCard key={thread.id} {...thread} />
+            <ThreadCard key={`${activeTab}-${thread.id}`} {...thread} />
           ))
         )}
       </div>

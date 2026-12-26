@@ -26,7 +26,7 @@ export function parseSettingsSection(value?: string | null): SettingsSection {
 export const InteractionControlsSchema = z.object({
   allowMentions: z.enum(ALLOW_MENTIONS_OPTIONS),
   defaultReplyAudience: z.enum(REPLY_AUDIENCE_OPTIONS),
-  hideLikeCounts: z.boolean(),
+  hideCounts: z.boolean(),
 });
 
 export const UpdateInteractionControlsSchema =

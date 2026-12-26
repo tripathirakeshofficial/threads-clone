@@ -11,7 +11,7 @@ import { updateInteractionControlsAction } from "@/lib/actions/settings.actions"
 interface InteractionControlsCardProps {
   initialAllowMentions: AllowMentionsOption;
   initialDefaultReplyAudience: ReplyAudienceOption;
-  initialHideLikeCounts: boolean;
+  initialHideCounts: boolean;
 }
 
 const MENTION_OPTIONS: Array<{
@@ -61,15 +61,13 @@ const REPLY_AUDIENCE_OPTIONS: Array<{
 export default function InteractionControlsCard({
   initialAllowMentions,
   initialDefaultReplyAudience,
-  initialHideLikeCounts,
+  initialHideCounts,
 }: InteractionControlsCardProps) {
   const [allowMentions, setAllowMentions] =
     useState<AllowMentionsOption>(initialAllowMentions);
   const [defaultReplyAudience, setDefaultReplyAudience] =
     useState<ReplyAudienceOption>(initialDefaultReplyAudience);
-  const [hideLikeCounts, setHideLikeCounts] = useState<boolean>(
-    initialHideLikeCounts,
-  );
+  const [hideCounts, setHideCounts] = useState<boolean>(initialHideCounts);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -120,24 +118,24 @@ export default function InteractionControlsCard({
     });
   };
 
-  const handleHideLikeCountsToggle = () => {
-    const previousValue = hideLikeCounts;
-    const nextValue = !hideLikeCounts;
-    setHideLikeCounts(nextValue);
+  const handleHideCountsToggle = () => {
+    const previousValue = hideCounts;
+    const nextValue = !hideCounts;
+    setHideCounts(nextValue);
     setFeedback(null);
 
     startTransition(async () => {
       const result = await updateInteractionControlsAction({
-        hideLikeCounts: nextValue,
+        hideCounts: nextValue,
       });
 
       if (!result.success) {
-        setHideLikeCounts(previousValue);
+        setHideCounts(previousValue);
         setFeedback({ type: "error", text: result.message });
         return;
       }
 
-      setHideLikeCounts(result.data.hideLikeCounts);
+      setHideCounts(result.data.hideCounts);
       setFeedback({ type: "success", text: result.message });
     });
   };
@@ -148,7 +146,7 @@ export default function InteractionControlsCard({
         <h2 className="text-body-semibold text-light-1">Interactions</h2>
         <p className="text-small-regular text-gray-500">
           Control how people can mention you, reply to your threads, and view
-          like counts.
+          interaction counts.
         </p>
       </div>
 
@@ -236,30 +234,32 @@ export default function InteractionControlsCard({
         </div>
       </fieldset>
 
-      {/* Hide like counts */}
+      {/* Hide interaction counts */}
       <div className="flex items-start justify-between gap-4 border-t border-dark-4 pt-5">
         <div className="space-y-1">
-          <h3 className="text-small-semibold text-light-1">Hide like counts</h3>
+          <h3 className="text-small-semibold text-light-1">
+            Hide interaction counts
+          </h3>
           <p className="text-small-regular text-gray-500">
-            Hide numeric like counts on your threads and across your feed. You
-            can still like threads as usual.
+            Hide numeric like, reply, repost, and quote counts on your threads
+            and across your feed. You can still interact with threads as usual.
           </p>
         </div>
 
         <button
           type="button"
           role="switch"
-          aria-checked={hideLikeCounts}
-          aria-label="Toggle hide like counts"
+          aria-checked={hideCounts}
+          aria-label="Toggle hide interaction counts"
           disabled={isPending}
-          onClick={handleHideLikeCountsToggle}
+          onClick={handleHideCountsToggle}
           className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 focus:ring-offset-dark-1 disabled:cursor-not-allowed disabled:opacity-60 ${
-            hideLikeCounts ? "bg-primary-500" : "bg-dark-4"
+            hideCounts ? "bg-primary-500" : "bg-dark-4"
           }`}
         >
           <span
             className={`inline-block h-5 w-5 transform rounded-full bg-light-1 transition-transform ${
-              hideLikeCounts ? "translate-x-6" : "translate-x-1"
+              hideCounts ? "translate-x-6" : "translate-x-1"
             }`}
           />
         </button>

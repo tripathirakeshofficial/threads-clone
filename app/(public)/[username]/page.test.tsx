@@ -8,6 +8,8 @@ const {
   getUserByClerkIdMock,
   getUserThreadsMock,
   getUserThreadCountMock,
+  getThreadsByIdsMock,
+  getUserRepostRecordsMock,
   getFollowStateMock,
   getFollowersListMock,
   getFollowingListMock,
@@ -25,6 +27,8 @@ const {
   getUserByClerkIdMock: vi.fn(),
   getUserThreadsMock: vi.fn(),
   getUserThreadCountMock: vi.fn(),
+  getThreadsByIdsMock: vi.fn(),
+  getUserRepostRecordsMock: vi.fn(),
   getFollowStateMock: vi.fn(),
   getFollowersListMock: vi.fn(),
   getFollowingListMock: vi.fn(),
@@ -70,6 +74,11 @@ vi.mock("@/database/actions/user.actions", () => ({
 vi.mock("@/database/actions/thread.actions", () => ({
   getUserThreads: getUserThreadsMock,
   getUserThreadCount: getUserThreadCountMock,
+  getThreadsByIds: getThreadsByIdsMock,
+}));
+
+vi.mock("@/database/actions/repost.actions", () => ({
+  getUserRepostRecords: getUserRepostRecordsMock,
 }));
 
 vi.mock("@/database/actions/follow.actions", () => ({
@@ -127,6 +136,8 @@ describe("app/(public)/[username]/page", () => {
     getUserByClerkIdMock.mockResolvedValue(null);
     getUserThreadsMock.mockResolvedValue([]);
     getUserThreadCountMock.mockResolvedValue(0);
+    getThreadsByIdsMock.mockResolvedValue([]);
+    getUserRepostRecordsMock.mockResolvedValue({ items: [], isNext: false });
     getFollowStateMock.mockResolvedValue({
       status: "none",
       followersCount: 0,
@@ -312,6 +323,119 @@ describe("app/(public)/[username]/page", () => {
     expect(
       screen.getByText("You haven't posted any threads yet."),
     ).toBeInTheDocument();
+  });
+
+  it("hydrates reposts in order, filters out private/missing authors, and attaches repostedBy on the Reposts tab", async () => {
+    const viewerId = makeObjectId("user_viewer_2");
+    const t1Id = makeObjectId("t1");
+    const t2Id = makeObjectId("t2");
+    const t3Id = makeObjectId("t3");
+    const repostedAt1 = new Date("2026-12-25T10:00:00.000Z");
+    const repostedAt2 = new Date("2026-12-25T09:00:00.000Z");
+    const repostedAt3 = new Date("2026-12-25T08:00:00.000Z");
+
+    const publicThread = {
+      _id: t1Id,
+      text: "Public reposted thread",
+      createdAt: new Date("2026-12-24T10:00:00.000Z"),
+      author: { name: "Bob", username: "bob", isPrivate: false },
+    };
+    const privateThread = {
+      _id: t2Id,
+      text: "Private author thread",
+      author: { name: "Secret", username: "secret", isPrivate: true },
+    };
+
+    getUserByUsernameMock.mockResolvedValueOnce(baseProfile);
+    authMock.mockResolvedValueOnce({ userId: "clerk_viewer" });
+    getUserByClerkIdMock.mockResolvedValueOnce({ _id: viewerId });
+    getUserRepostRecordsMock.mockResolvedValueOnce({
+      items: [
+        { threadId: t1Id, createdAt: repostedAt1 },
+        { threadId: t2Id, createdAt: repostedAt2 },
+        { threadId: t3Id, createdAt: repostedAt3 },
+      ],
+      isNext: false,
+    });
+    getThreadsByIdsMock.mockResolvedValueOnce([privateThread, publicThread]);
+    buildThreadCardDataMock.mockResolvedValueOnce([
+      {
+        id: "t1",
+        text: "Public reposted thread",
+        createdAt: publicThread.createdAt,
+      },
+    ]);
+
+    render(
+      await ProfilePage({
+        params: Promise.resolve({ username: "@alice_dev" }),
+        searchParams: Promise.resolve({ tab: "reposts" }),
+      }),
+    );
+
+    expect(getUserRepostRecordsMock).toHaveBeenCalledWith(
+      baseProfile._id,
+      1,
+      20,
+    );
+    expect(getThreadsByIdsMock).toHaveBeenCalledWith([t1Id, t2Id, t3Id]);
+    expect(buildThreadCardDataMock).toHaveBeenCalledWith(
+      [publicThread],
+      viewerId,
+    );
+    expect(screen.getAllByTestId("thread-card")).toHaveLength(1);
+    expect(threadCardMock.mock.calls[0][0]).toEqual({
+      id: "t1",
+      text: "Public reposted thread",
+      createdAt: publicThread.createdAt,
+      repostedBy: {
+        name: "Alice Doe",
+        username: "alice_dev",
+        repostedAt: repostedAt1,
+      },
+    });
+  });
+
+  it("renders empty state on the Reposts tab for owners and visitors", async () => {
+    const ownerId = makeObjectId("user_profile_1");
+
+    getUserByUsernameMock.mockResolvedValueOnce(baseProfile);
+    authMock.mockResolvedValueOnce({ userId: "clerk_owner" });
+    getUserByClerkIdMock.mockResolvedValueOnce({ _id: ownerId });
+    getUserRepostRecordsMock.mockResolvedValueOnce({
+      items: [],
+      isNext: false,
+    });
+
+    const { unmount } = render(
+      await ProfilePage({
+        params: Promise.resolve({ username: "@alice_dev" }),
+        searchParams: Promise.resolve({ tab: "reposts" }),
+      }),
+    );
+
+    expect(getThreadsByIdsMock).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("You haven't reposted any threads yet."),
+    ).toBeInTheDocument();
+
+    unmount();
+
+    getUserByUsernameMock.mockResolvedValueOnce(baseProfile);
+    authMock.mockResolvedValueOnce({ userId: null });
+    getUserRepostRecordsMock.mockResolvedValueOnce({
+      items: [],
+      isNext: false,
+    });
+
+    render(
+      await ProfilePage({
+        params: Promise.resolve({ username: "@alice_dev" }),
+        searchParams: Promise.resolve({ tab: "reposts" }),
+      }),
+    );
+
+    expect(screen.getByText("No reposts yet.")).toBeInTheDocument();
   });
 
   it("renders private profile lock state for non-followers and pending requesters", async () => {

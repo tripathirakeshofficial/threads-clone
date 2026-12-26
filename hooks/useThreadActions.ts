@@ -3,6 +3,7 @@ import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { likeThread, unlikeThread } from "@/lib/actions/like.actions";
+import { repostThread, unrepostThread } from "@/lib/actions/repost.actions";
 import { deleteThread } from "@/lib/actions/thread.actions";
 
 interface UseThreadActionsParams {
@@ -12,11 +13,14 @@ interface UseThreadActionsParams {
   threadUrl: string;
   initialLikeCount: number;
   initialIsLiked: boolean;
+  initialRepostCount?: number;
+  initialIsReposted?: boolean;
+  canRepostOrQuote?: boolean;
 }
 
 /**
-- Manages optimistic like/unlike mutations (with full rollback on failure)
-- and thread/reply deletion with route-aware navigation.
+ * Manages optimistic like/unlike and repost/unrepost mutations (with full rollback on failure)
+ * and thread/reply deletion with route-aware navigation.
  */
 export const useThreadActions = ({
   id,
@@ -25,6 +29,9 @@ export const useThreadActions = ({
   threadUrl,
   initialLikeCount,
   initialIsLiked,
+  initialRepostCount = 0,
+  initialIsReposted = false,
+  canRepostOrQuote = true,
 }: UseThreadActionsParams) => {
   const router = useRouter();
   const pathname = usePathname();
@@ -32,8 +39,11 @@ export const useThreadActions = ({
   const [errorMessage, setErrorMessage] = useState("");
   const [likeCount, setLikeCount] = useState(initialLikeCount);
   const [isLiked, setIsLiked] = useState(initialIsLiked);
+  const [repostCount, setRepostCount] = useState(initialRepostCount);
+  const [isReposted, setIsReposted] = useState(initialIsReposted);
   const [isDeletePending, startDeleteTransition] = useTransition();
   const [isLikePending, setIsLikePending] = useState(false);
+  const [isRepostPending, setIsRepostPending] = useState(false);
 
   useEffect(() => {
     setLikeCount(initialLikeCount);
@@ -42,6 +52,14 @@ export const useThreadActions = ({
   useEffect(() => {
     setIsLiked(initialIsLiked);
   }, [initialIsLiked]);
+
+  useEffect(() => {
+    setRepostCount(initialRepostCount);
+  }, [initialRepostCount]);
+
+  useEffect(() => {
+    setIsReposted(initialIsReposted);
+  }, [initialIsReposted]);
 
   const handleLike = () => {
     if (isGuest || isLikePending) return;
@@ -78,6 +96,49 @@ export const useThreadActions = ({
         setErrorMessage("Unable to update the like. Please try again.");
       } finally {
         setIsLikePending(false);
+      }
+    })();
+  };
+
+  const handleRepost = () => {
+    if (isGuest || isRepostPending) return;
+    if (!isReposted && !canRepostOrQuote) return;
+
+    setErrorMessage("");
+
+    const previousIsReposted = isReposted;
+    const previousRepostCount = repostCount;
+    const nextIsReposted = !previousIsReposted;
+
+    // Optimistically update UI before the server action resolves
+    setIsReposted(nextIsReposted);
+    setRepostCount(
+      Math.max(0, previousRepostCount + (nextIsReposted ? 1 : -1)),
+    );
+    setIsRepostPending(true);
+
+    void (async () => {
+      try {
+        const action = nextIsReposted ? repostThread : unrepostThread;
+        const result = await action(id);
+
+        if (!result.success) {
+          setIsReposted(previousIsReposted);
+          setRepostCount(previousRepostCount);
+          setErrorMessage(
+            result.message ?? "Unable to update repost. Please try again.",
+          );
+          return;
+        }
+
+        toast.success(nextIsReposted ? "Reposted." : "Repost removed.");
+        router.refresh();
+      } catch {
+        setIsReposted(previousIsReposted);
+        setRepostCount(previousRepostCount);
+        setErrorMessage("Unable to update repost. Please try again.");
+      } finally {
+        setIsRepostPending(false);
       }
     })();
   };
@@ -132,9 +193,13 @@ export const useThreadActions = ({
     setErrorMessage,
     likeCount,
     isLiked,
+    repostCount,
+    isReposted,
     isDeletePending,
     isLikePending,
+    isRepostPending,
     handleLike,
+    handleRepost,
     handleDelete,
   };
 };
