@@ -37,7 +37,8 @@ interface RankedThreadSearchAggregateResult {
 const escapeSearchTerm = (searchTerm: string): string =>
   searchTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Build a global top-level filter using exact hashtag matching or text regex search.
+// Build a global search filter using exact hashtag matching (including replies)
+// or top-level text regex search.
 const buildThreadSearchFilter = (normalizedSearchTerm: string) => {
   const hashtagTerm = parseHashtagSearchTerm(normalizedSearchTerm);
 
@@ -45,7 +46,6 @@ const buildThreadSearchFilter = (normalizedSearchTerm: string) => {
     return {
       hashtagTerm,
       filter: {
-        parentId: null,
         communityId: null,
         hashtags: hashtagTerm,
       },
@@ -62,7 +62,7 @@ const buildThreadSearchFilter = (normalizedSearchTerm: string) => {
   };
 };
 
-// Search global top-level threads by content or hashtag with newest-first pagination.
+// Search global threads (and replies for #hashtag queries) with newest-first pagination.
 export async function searchThreads(
   searchTerm: string,
   page = 1,
@@ -98,8 +98,8 @@ export async function searchThreads(
   };
 }
 
-// Search global top-level threads by content using relevance-based pagination,
-// or newest-first when filtering by an exact #hashtag.
+// Search global threads by content using relevance-based pagination,
+// or newest-first (including replies) when filtering by an exact #hashtag.
 export async function searchThreadsByRelevance(
   searchTerm: string,
   page = 1,

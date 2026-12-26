@@ -6,6 +6,7 @@ const {
   revalidatePathMock,
   getUserByClerkIdMock,
   getThreadByIdMock,
+  getThreadAncestorsMock,
   createThreadInDbMock,
   deleteThreadInDbMock,
   getPaginatedFeedThreadsMock,
@@ -21,6 +22,7 @@ const {
   revalidatePathMock: vi.fn(),
   getUserByClerkIdMock: vi.fn(),
   getThreadByIdMock: vi.fn(),
+  getThreadAncestorsMock: vi.fn(),
   createThreadInDbMock: vi.fn(),
   deleteThreadInDbMock: vi.fn(),
   getPaginatedFeedThreadsMock: vi.fn(),
@@ -52,6 +54,7 @@ vi.mock("@/database/actions/settings.actions", () => ({
 
 vi.mock("@/database/actions/thread.actions", () => ({
   getThreadById: getThreadByIdMock,
+  getThreadAncestors: getThreadAncestorsMock,
   createThread: createThreadInDbMock,
   deleteThread: deleteThreadInDbMock,
   getPaginatedFeedThreads: getPaginatedFeedThreadsMock,
@@ -94,6 +97,7 @@ describe("lib/actions/thread.actions", () => {
     vi.clearAllMocks();
     filterAllowedMentionsMock.mockResolvedValue([]);
     canUserReplyToThreadMock.mockResolvedValue({ allowed: true });
+    getThreadAncestorsMock.mockResolvedValue([]);
   });
 
   describe("createThread", () => {
@@ -334,6 +338,8 @@ describe("lib/actions/thread.actions", () => {
       });
       getThreadByIdMock.mockResolvedValue({
         _id: parentThreadId,
+        publicId: "parent_pub",
+        parentId: null,
         author: { _id: otherUserId, username: "alice" },
         replyAudience: "everyone",
         mentions: [],
@@ -350,6 +356,72 @@ describe("lib/actions/thread.actions", () => {
       expect(revalidatePathMock).toHaveBeenCalledWith(
         `/thread/${parentThreadId.toString()}`,
       );
+      expect(revalidatePathMock).toHaveBeenCalledWith(
+        "/@alice/thread/parent_pub",
+      );
+      expect(result).toEqual({
+        success: true,
+        message: "Reply created successfully.",
+      });
+    });
+
+    it("creates a nested reply and revalidates deduplicated ancestor thread paths", async () => {
+      const rootThreadId = new Types.ObjectId();
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({
+        _id: userId,
+        username: "rakesh",
+        defaultReplyAudience: "everyone",
+      });
+      getThreadByIdMock.mockResolvedValue({
+        _id: parentThreadId,
+        publicId: "parent_pub",
+        parentId: rootThreadId,
+        author: { _id: otherUserId, username: "alice" },
+        replyAudience: "everyone",
+        mentions: [],
+        communityId: null,
+      });
+      getThreadAncestorsMock.mockResolvedValueOnce([
+        {
+          id: "missing_id",
+          publicId: "",
+          text: "",
+          hasMedia: false,
+          isMissing: true,
+          author: null,
+        },
+        {
+          id: rootThreadId.toString(),
+          publicId: "root_pub",
+          text: "Root thread",
+          hasMedia: false,
+          isMissing: false,
+          author: { name: "Bob", username: "bob", image: "/bob.png" },
+        },
+        {
+          id: rootThreadId.toString(),
+          publicId: "root_pub",
+          text: "Root thread duplicate",
+          hasMedia: false,
+          isMissing: false,
+          author: { name: "Bob", username: "bob", image: "/bob.png" },
+        },
+      ]);
+      createThreadInDbMock.mockResolvedValue({ _id: threadId });
+
+      const result = await createThread({
+        text: "Nested reply!",
+        parentId: parentThreadId.toString(),
+      });
+
+      expect(getThreadAncestorsMock).toHaveBeenCalledWith(rootThreadId);
+      expect(revalidatePathMock).toHaveBeenCalledWith("/@bob/thread/root_pub");
+      expect(
+        revalidatePathMock.mock.calls.filter(
+          ([path]) => path === "/@bob/thread/root_pub",
+        ),
+      ).toHaveLength(1);
       expect(result).toEqual({
         success: true,
         message: "Reply created successfully.",
@@ -496,7 +568,10 @@ describe("lib/actions/thread.actions", () => {
 
     it("deletes a root thread and revalidates home and thread detail path", async () => {
       authMock.mockResolvedValue({ userId: "clerk_123" });
-      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getUserByClerkIdMock.mockResolvedValue({
+        _id: userId,
+        username: "alice",
+      });
       getThreadByIdMock.mockResolvedValue({
         _id: threadId,
         publicId: "pub_1",
@@ -523,7 +598,10 @@ describe("lib/actions/thread.actions", () => {
     it("allows a community moderator to delete another member's community thread", async () => {
       const communityId = new Types.ObjectId();
       authMock.mockResolvedValue({ userId: "clerk_123" });
-      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getUserByClerkIdMock.mockResolvedValue({
+        _id: userId,
+        username: "alice",
+      });
       getThreadByIdMock.mockResolvedValue({
         _id: threadId,
         publicId: "pub_comm_1",
@@ -557,7 +635,10 @@ describe("lib/actions/thread.actions", () => {
 
     it("deletes associated UploadThing files when deletedMediaKeys is non-empty", async () => {
       authMock.mockResolvedValue({ userId: "clerk_123" });
-      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getUserByClerkIdMock.mockResolvedValue({
+        _id: userId,
+        username: "alice",
+      });
       getThreadByIdMock.mockResolvedValue({
         _id: threadId,
         publicId: "pub_1",
@@ -585,7 +666,10 @@ describe("lib/actions/thread.actions", () => {
         .mockImplementation(() => {});
 
       authMock.mockResolvedValue({ userId: "clerk_123" });
-      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getUserByClerkIdMock.mockResolvedValue({
+        _id: userId,
+        username: "alice",
+      });
       getThreadByIdMock.mockResolvedValue({
         _id: threadId,
         publicId: "pub_1",
@@ -614,19 +698,26 @@ describe("lib/actions/thread.actions", () => {
 
     it("deletes a reply and revalidates home and parent thread detail path", async () => {
       authMock.mockResolvedValue({ userId: "clerk_123" });
-      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
-      getThreadByIdMock
-        .mockResolvedValueOnce({
-          _id: threadId,
-          publicId: "reply_1",
-          author: { _id: userId, username: "alice" },
-          parentId: parentThreadId,
-        })
-        .mockResolvedValueOnce({
-          _id: parentThreadId,
+      getUserByClerkIdMock.mockResolvedValue({
+        _id: userId,
+        username: "alice",
+      });
+      getThreadByIdMock.mockResolvedValueOnce({
+        _id: threadId,
+        publicId: "reply_1",
+        author: { _id: userId, username: "alice" },
+        parentId: parentThreadId,
+      });
+      getThreadAncestorsMock.mockResolvedValueOnce([
+        {
+          id: parentThreadId.toString(),
           publicId: "parent_1",
-          author: { _id: otherUserId, username: "bob" },
-        });
+          text: "Parent",
+          hasMedia: false,
+          isMissing: false,
+          author: { name: "Bob", username: "bob", image: "/bob.png" },
+        },
+      ]);
       deleteThreadInDbMock.mockResolvedValue({
         deletedCount: 1,
         deletedMediaKeys: [],
@@ -642,51 +733,61 @@ describe("lib/actions/thread.actions", () => {
       });
     });
 
-    it("deletes a reply and revalidates only home when parent thread or its author is missing", async () => {
+    it("deletes a reply without revalidating missing parent ancestors", async () => {
       authMock.mockResolvedValue({ userId: "clerk_123" });
-      getUserByClerkIdMock.mockResolvedValue({ _id: userId });
+      getUserByClerkIdMock.mockResolvedValue({
+        _id: userId,
+        username: "alice",
+      });
       deleteThreadInDbMock.mockResolvedValue({
         deletedCount: 1,
         deletedMediaKeys: [],
       });
 
-      getThreadByIdMock
-        .mockResolvedValueOnce({
-          _id: threadId,
-          publicId: "reply_1",
-          author: { _id: userId, username: "alice" },
-          parentId: parentThreadId,
-        })
-        .mockResolvedValueOnce(null);
+      getThreadByIdMock.mockResolvedValueOnce({
+        _id: threadId,
+        publicId: "reply_1",
+        author: { _id: userId, username: "alice" },
+        parentId: parentThreadId,
+      });
+      getThreadAncestorsMock.mockResolvedValueOnce([]);
 
       expect(await deleteThread(threadId.toString())).toEqual({
         success: true,
         message: "Reply deleted successfully.",
       });
-      expect(revalidatePathMock).toHaveBeenCalledTimes(1);
       expect(revalidatePathMock).toHaveBeenCalledWith("/");
+      expect(revalidatePathMock).not.toHaveBeenCalledWith(
+        "/@bob/thread/parent_1",
+      );
 
       revalidatePathMock.mockClear();
 
-      getThreadByIdMock
-        .mockResolvedValueOnce({
-          _id: threadId,
-          publicId: "reply_1",
-          author: { _id: userId, username: "alice" },
-          parentId: parentThreadId,
-        })
-        .mockResolvedValueOnce({
-          _id: parentThreadId,
-          publicId: "parent_1",
+      getThreadByIdMock.mockResolvedValueOnce({
+        _id: threadId,
+        publicId: "reply_1",
+        author: { _id: userId, username: "alice" },
+        parentId: parentThreadId,
+      });
+      getThreadAncestorsMock.mockResolvedValueOnce([
+        {
+          id: parentThreadId.toString(),
+          publicId: "",
+          text: "",
+          hasMedia: false,
+          isMissing: true,
           author: null,
-        });
+        },
+      ]);
 
       expect(await deleteThread(threadId.toString())).toEqual({
         success: true,
         message: "Reply deleted successfully.",
       });
-      expect(revalidatePathMock).toHaveBeenCalledTimes(1);
       expect(revalidatePathMock).toHaveBeenCalledWith("/");
+      expect(revalidatePathMock).not.toHaveBeenCalledWith(
+        "/@bob/thread/parent_1",
+      );
     });
 
     it("handles unexpected errors gracefully", async () => {

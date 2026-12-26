@@ -16,8 +16,10 @@ import {
   deleteThread as deleteThreadInDatabase,
   getPaginatedCommunityThreads,
   getPaginatedFeedThreads,
+  getThreadAncestors,
   getThreadById,
   type FeedCursor,
+  type ThreadAncestor,
 } from "@/database/actions/thread.actions";
 import { getUserByClerkId } from "@/database/actions/user.actions";
 import {
@@ -26,6 +28,24 @@ import {
 } from "@/lib/utils/thread-text.utils";
 import { buildThreadCardData } from "@/lib/utils/thread.utils";
 import { ThreadValidation } from "@/lib/validations/thread";
+
+const revalidateAncestorThreadPaths = (ancestors: ThreadAncestor[]) => {
+  const seen = new Set<string>();
+
+  for (const ancestor of ancestors) {
+    if (ancestor.isMissing || !ancestor.author || !ancestor.publicId) {
+      continue;
+    }
+
+    const path = `/@${ancestor.author.username}/thread/${ancestor.publicId}`;
+    if (seen.has(path)) {
+      continue;
+    }
+
+    seen.add(path);
+    revalidatePath(path);
+  }
+};
 
 // Create a thread, quote, or reply using the authenticated user's MongoDB ID.
 export async function createThread(values: unknown) {
@@ -66,6 +86,12 @@ export async function createThread(values: unknown) {
       ? new Types.ObjectId(communityId)
       : null;
 
+    let parentThreadMeta: {
+      publicId: string;
+      authorUsername: string | null;
+      ancestors: ThreadAncestor[];
+    } | null = null;
+
     let quotedThreadMeta: {
       publicId: string;
       authorUsername: string | null;
@@ -98,6 +124,14 @@ export async function createThread(values: unknown) {
             "You are not allowed to reply to this thread.",
         };
       }
+
+      const ancestors = await getThreadAncestors(parentThread.parentId ?? null);
+
+      parentThreadMeta = {
+        publicId: parentThread.publicId,
+        authorUsername: parentThread.author?.username ?? null,
+        ancestors,
+      };
 
       // Replies always inherit their parent thread's community.
       effectiveCommunityId = parentThread.communityId ?? null;
@@ -212,6 +246,14 @@ export async function createThread(values: unknown) {
 
     if (parentId) {
       revalidatePath(`/thread/${parentId}`);
+      if (parentThreadMeta?.authorUsername) {
+        revalidatePath(
+          `/@${parentThreadMeta.authorUsername}/thread/${parentThreadMeta.publicId}`,
+        );
+      }
+      if (parentThreadMeta?.ancestors.length) {
+        revalidateAncestorThreadPaths(parentThreadMeta.ancestors);
+      }
     }
 
     if (quotedThreadMeta?.authorUsername) {
@@ -308,12 +350,10 @@ export async function deleteThread(threadId: unknown) {
       };
     }
 
-    // Identify replies and retrieve their parent before deletion.
+    // Identify replies and collect all ancestors before deletion.
     const isReply = thread.parentId !== null;
 
-    const parentThread = thread.parentId
-      ? await getThreadById(thread.parentId.toString())
-      : null;
+    const ancestors = isReply ? await getThreadAncestors(thread.parentId) : [];
 
     const result = await deleteThreadInDatabase(new Types.ObjectId(threadId));
 
@@ -338,21 +378,21 @@ export async function deleteThread(threadId: unknown) {
       }
     }
 
-    // Refresh the feed, community page (if applicable), and relevant public detail page.
+    // Refresh the feed, profile, community page, and full ancestor chain.
     revalidatePath("/");
+    revalidatePath(`/@${user.username}`);
 
     if (community) {
       revalidatePath(`/communities/${community.publicId}`);
     }
 
-    if (isReply) {
-      if (parentThread?.author) {
-        revalidatePath(
-          `/@${parentThread.author.username}/thread/${parentThread.publicId}`,
-        );
-      }
-    } else if (thread.author) {
+    if (thread.author) {
       revalidatePath(`/@${thread.author.username}/thread/${thread.publicId}`);
+      revalidatePath(`/@${thread.author.username}`);
+    }
+
+    if (isReply && ancestors.length > 0) {
+      revalidateAncestorThreadPaths(ancestors);
     }
 
     return {

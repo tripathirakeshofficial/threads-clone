@@ -2,23 +2,23 @@
 
 A full-stack social media application inspired by Threads, built with Next.js 16, React 19, TypeScript, Tailwind CSS v4, Clerk, and MongoDB.
 
-The project focuses on building a maintainable social platform with authentication, user profiles, follow relationships, private accounts, interaction controls, text and image threads, reposts and quote threads, cursor-based infinite scrolling, replies, social interactions, an activity and notifications feed, unified search, mentions and hashtags, communities, and dark/light theming.
+The project focuses on building a maintainable social platform with authentication, user profiles, follow relationships, private accounts, interaction controls, text and image threads, reposts and quote threads, cursor-based infinite scrolling, nested replies, social interactions, an activity and notifications feed, unified search, mentions and hashtags, communities, and dark/light theming.
 
 **Repository:** [threads-clone](https://github.com/tripathirakeshofficial/threads-clone)
 
 ## Current Status
 
-Authentication, user onboarding, profile editing with live username availability checks, follow relationships and private accounts, tabbed account settings (privacy, interaction controls, and appearance), dark/light mode theming, thread creation (text and media), reposts and quote threads (with `QuotedThreadCard`, `QuoteThreadDialog`, and a profile **Reposts** tab), cursor-based infinite scroll for home and community feeds, public user profiles, guest profile access, thread details, replies and reply previews, thread and reply deletion with media cleanup, like interactions, an activity feed with unread badges and inline request actions, unified search, mentions and hashtags, communities, community threads, right-sidebar discovery widgets, and member role management are implemented.
+Authentication, user onboarding, profile editing with live username availability checks, follow relationships and private accounts, tabbed account settings (privacy, interaction controls, and appearance), dark/light mode theming, thread creation (text and media), reposts and quote threads (with `QuotedThreadCard`, `QuoteThreadDialog`, and a profile **Reposts** tab), cursor-based infinite scroll for home and community feeds, public user profiles, guest profile access, thread details, nested replies (`ReplyTree`) with inline composition, ancestor breadcrumbs, and media attachments, thread and reply deletion with atomic descendant and media cleanup, like interactions, an activity feed with unread badges and inline request actions, unified search (including reply-inclusive `#hashtag` search), mentions and hashtags, communities, community threads, right-sidebar discovery widgets, and member role management are implemented.
 
-Search supports people, usernames, and threads through a dedicated search page and autocomplete. Results include relevance-based ranking for the combined Top view, category-specific filtering, pagination, and validated server-side search requests.
+Search supports people, usernames, and threads through a dedicated search page and autocomplete. Results include relevance-based ranking for the combined Top view, category-specific filtering, pagination, and validated server-side search requests. Exact `#hashtag` searches include matching replies while maintaining isolation for community-gated threads.
 
 Communities support discovery, creation, editing, public and private visibility, join requests with role assignment, role-based moderation and member role management, a searchable paginated member directory, and isolated community threads with membership gating and infinite scrolling.
 
 Activity (`/activity`) aggregates follows, likes, replies, mentions, and community join requests/approvals into a filterable, cursor-paginated feed with per-item and bulk mark-as-read state, live unread badges in the left sidebar and bottom bar, and inline approve/decline actions for follow and community requests.
 
-Thread, profile, and community navigation use public URLs based on usernames and cryptographically generated public IDs. Both `(root)` and `(public)` layouts use a shared `2:6:2` grid shell with independent middle-column scrolling, with authenticated sidebars and the right sidebar gated to signed-in users with a database profile. Guests can view public profiles and threads, while authenticated profile owners and active community members can create and manage threads. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
+Thread, reply, profile, and community navigation use public URLs based on usernames and cryptographically generated public IDs. Both `(root)` and `(public)` layouts use a shared `2:6:2` grid shell with independent middle-column scrolling, with authenticated sidebars and the right sidebar gated to signed-in users with a database profile. Guests can view public profiles and threads, while authenticated profile owners and active community members can create and manage threads. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
 
-The repository includes an automated Vitest test suite covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**122 test files, 930 tests** passing, with **99.04% statements**, **95.48% branches**, **99.57% functions**, and **99.36% lines** across the configured scope).
+The repository includes an automated Vitest test suite (`vmThreads` pool for `jsdom` tests) covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**123 test files, 943 tests** passing, with **99.11% statements**, **95.19% branches**, **99.72% functions**, and **99.41% lines** across the configured scope).
 
 Development is ongoing, with real-time updates (WebSockets / SSE) planned.
 
@@ -40,14 +40,13 @@ Development is ongoing, with real-time updates (WebSockets / SSE) planned.
 - Create text and image threads (maximum 500 characters, UploadThing media attachments) and browse chronological home and community feeds with cursor-based infinite scrolling (`InfiniteThreadFeed` via `IntersectionObserver`).
 - Server-side `@mention` verification (respecting each user's `allowMentions` policy) and normalized `#hashtag` extraction with clickable `/@username` and `/search?q=%23tag&tab=threads` links.
 - Debounced `@mention` and `#hashtag` autocomplete with keyboard navigation, auto-scroll, `Enter` to submit, and `Shift+Enter` for newlines.
-- Open individual threads using public URLs (`/@username/thread/:publicId`).
-- Reply to existing threads (with `replyAudience` permission enforcement), display replies in chronological order, and show reply counts with newest-reply previews ("View all X replies") on feed cards.
+- Open individual threads and nested replies at any depth using public URLs (`/@username/thread/:publicId`) with ancestor breadcrumb navigation (`getThreadAncestors`).
+- Nested replies (`ReplyTree`) with batched level-by-level fetching (`getThreadRepliesByParentIds`), responsive indentation and thread rails, controlled inline reply composition (`ReplyComposer` with text, `@mentions`, `#hashtags`, and UploadThing image uploads), depth-capped "Continue this thread" drill-down links, `replyAudience` permission enforcement, multi-level ancestor revalidation, and descendant-inclusive reply counts with newest-reply previews ("View all X replies") on feed cards.
 - Delete your own threads and replies (or moderate community posts as an owner, admin, or moderator) with lazy-loaded confirmation dialogs.
-- Atomically delete all descendant replies, associated likes, and UploadThing media files in a MongoDB transaction when a parent thread is deleted.
-- Delete individual replies while preserving their parent thread and sibling replies.
-- Like and unlike threads with live like counts (respecting `hideLikeCounts` preferences) and guest read-only visibility.
-- Dynamic profile navigation, context-aware active navigation, and a right-sidebar explorer (`RightSidebar` and `RightSidebarSection`) featuring suggested communities (`/communities/:publicId`), suggested users, and trending hashtags across non-private threads.
-- Unified search across people, usernames, and threads.
+- Atomically delete all descendant replies, associated likes, reposts, and UploadThing media files in a MongoDB transaction when a thread or nested reply is deleted.
+- Like and unlike threads and replies with live like counts (respecting `hideLikeCounts` preferences) and guest read-only visibility.
+- Dynamic profile navigation, context-aware active navigation, and a right-sidebar explorer (`RightSidebar` and `RightSidebarSection`) featuring suggested communities (`/communities/:publicId`), suggested users, and trending hashtags across non-private threads and replies.
+- Unified search across people, usernames, and threads (with exact `#hashtag` searches surfacing matching replies while keeping community threads isolated).
 - Search autocomplete with debounced requests, lazy-loaded dropdown, loading and error states, and request cancellation.
 - Dedicated search results page with Top, People, Usernames, and Threads views, relevance-based ranking, and pagination.
 - Authenticated search API with server-side input validation and relevance helpers.
@@ -62,7 +61,7 @@ Development is ongoing, with real-time updates (WebSockets / SSE) planned.
 
 ## Thread URL Architecture
 
-Individual top-level threads use public URLs:
+Individual threads and nested replies at any depth use public URLs:
 
 ```text
 /@username/thread/:publicId
@@ -80,17 +79,16 @@ The public URL is rewritten internally to:
 /profile/:username/thread/:publicId
 ```
 
-Both routes use the same shared thread-detail component.
+Both routes use the same shared `ThreadDetails` server component (`getThreadByPublicIdAnyDepth`). When viewing a nested reply, ancestor breadcrumbs walk `parentId` links back to the root thread.
 
 ### Thread Identity
 
 The application separates internal database identity from public URL identity:
 
 - MongoDB `_id` is used internally for database relations and operations.
-- `publicId` is used for public thread and community URLs (`/communities/:publicId`).
+- `publicId` is used for public thread, reply, and community URLs (`/communities/:publicId`).
 - Usernames identify thread authors in public URLs.
-- Replies retain their parent's MongoDB ObjectId through `parentId`.
-- Replies are displayed under their parent thread and do not have standalone thread-detail URLs.
+- Replies retain their parent's MongoDB ObjectId through `parentId`, enabling multi-level nesting, ancestor breadcrumbs, and standalone sub-thread detail views.
 
 Public IDs are generated using Node.js cryptographic random bytes and stored with a unique database index.
 
@@ -135,16 +133,16 @@ threads-clone/
 │   ├── search/            # Search autocomplete and results
 │   ├── settings/          # Privacy, interaction controls, appearance cards, and section tabs
 │   ├── shared/            # Topbar, theme toggle, sidebars (including RightSidebarSection), and bottom bar
-│   ├── threads/           # Thread cards, quote/repost dialogs, infinite feed, details, and delete dialog
+│   ├── threads/           # Thread cards, ReplyTree, quote/repost dialogs, infinite feed, details, and delete dialog
 │   └── ui/                # Shared UI primitives
 ├── constants/             # Shared application constants
 ├── database/
-│   ├── actions/           # Pure database operations, reposts, activity, settings, pagination, follow, discovery, and search pipelines
+│   ├── actions/           # Pure database operations, nested replies, reposts, activity, settings, pagination, follow, discovery, and search pipelines
 │   ├── models/            # Mongoose models (including repost.model.ts)
 │   └── index.ts           # MongoDB connection helper
 ├── hooks/                 # Client state hooks (search, communities, threads)
 ├── lib/
-│   ├── actions/           # Server actions (including repost.actions.ts)
+│   ├── actions/           # Server actions (including thread.actions.ts and repost.actions.ts)
 │   ├── search/            # Search ranking and query helpers
 │   ├── utils/             # Shared utilities (including thread.utils.ts)
 │   ├── validations/       # Zod validation schemas
@@ -152,7 +150,7 @@ threads-clone/
 │   └── utils.ts           # General helpers
 ├── public/                # Static assets
 ├── proxy.ts               # Next.js 16 Clerk middleware
-├── vitest.config.ts       # Vitest & V8 coverage configuration
+├── vitest.config.ts       # Vitest (vmThreads) & V8 coverage configuration
 ├── vitest.setup.ts        # Shared test environment setup
 ├── AGENTS.md              # Next.js 16 project conventions
 ├── LICENSE
@@ -237,7 +235,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## Testing & Coverage
 
-Automated tests run in `jsdom` (for UI/hooks) and `node` (for models, DB actions, and server actions) with Vitest (`v5`), React Testing Library, and `@vitest/coverage-v8`.
+Automated tests run in `jsdom` (with `pool: "vmThreads"` for UI/hooks) and `node` (for models, DB actions, and server actions) with Vitest (`v5`), React Testing Library, and `@vitest/coverage-v8`.
 
 ```powershell
 npx tsc --noEmit
@@ -249,12 +247,12 @@ npm run test:coverage
 
 **Latest test run:**
 
-- **Test files:** 122 passed (122)
-- **Tests:** 930 passed (930)
-- **Statements:** 99.04%
-- **Branches:** 95.48%
-- **Functions:** 99.57%
-- **Lines:** 99.36%
+- **Test files:** 123 passed (123)
+- **Tests:** 943 passed (943)
+- **Statements:** 99.11%
+- **Branches:** 95.19%
+- **Functions:** 99.72%
+- **Lines:** 99.41%
 
 The remaining uncovered lines are defensive/unreachable runtime guards (such as fallback checks behind Zod validation, disabled buttons, or guaranteed map initialization). Coverage reports are generated in `text`, `html`, and `lcov` formats.
 
@@ -264,7 +262,7 @@ The application uses seven primary MongoDB models:
 
 - **User:** Stores the application's user profile, Clerk identity reference, account privacy flag (`isPrivate`), interaction control preferences (`allowMentions`, `defaultReplyAudience`, `hideLikeCounts`), and activity read-state tracking (`readActivityIds`, `lastCheckedActivityAt`).
 - **Follow:** Stores user-to-user follow relationships (`follower`, `following`, `status`: `active` | `pending`) with a unique compound index.
-- **Thread:** Stores standalone threads, community threads, replies, quote references (`quotedThreadId`), reply audience policies, extracted mentions and hashtags arrays (with multikey indexes), and optional UploadThing media metadata (`url`, `key`).
+- **Thread:** Stores standalone threads, community threads, nested replies, quote references (`quotedThreadId`), reply audience policies, extracted mentions and hashtags arrays (with multikey indexes), and optional UploadThing media metadata (`url`, `key`).
 - **Repost:** Stores user-to-thread repost records (`userId`, `threadId`, timestamps) with a unique compound index and timeline query indexes.
 - **Like:** Stores user-to-thread like relationships.
 - **Community:** Stores community metadata, visibility, rules, banner image, owner reference, and status (member counts are derived from active `CommunityMember` records plus the owner).
@@ -275,9 +273,9 @@ The application uses seven primary MongoDB models:
 Each thread contains:
 
 - `_id`: Internal MongoDB identifier.
-- `publicId`: Public identifier used in thread URLs.
+- `publicId`: Public identifier used in thread and reply URLs.
 - `author`: Reference to the author.
-- `parentId`: Reference to the parent thread, or `null` for a standalone thread.
+- `parentId`: Reference to the parent thread or reply, or `null` for a standalone thread.
 - `quotedThreadId`: Reference to the quoted top-level thread, or `null`.
 - `communityId`: Reference to the associated community, or `null` for global threads.
 - `text`: Thread content.
@@ -286,7 +284,7 @@ Each thread contains:
 - `media`: Array of uploaded image attachments (`{ url, key }`).
 - `createdAt` and `updatedAt`: Timestamps.
 
-Replies use `parentId` to reference their parent thread. Deleting a top-level thread atomically removes all descendant replies and associated likes within a MongoDB transaction and cleans up associated UploadThing media files.
+Replies use `parentId` to reference their parent thread or parent reply. Deleting a thread or nested reply atomically removes all descendant replies, associated likes, and reposts within a MongoDB transaction and cleans up associated UploadThing media files.
 
 ## Development Roadmap
 
@@ -304,7 +302,8 @@ The project is being developed incrementally:
 10. Activity feed, unread notification badges, and inline follow/community request actions.
 11. Tabbed settings navigation and user interaction controls (`allowMentions`, `defaultReplyAudience`, `hideLikeCounts`).
 12. Reposts, quote threads, and the profile Reposts tab.
-13. Real-time updates via WebSockets / SSE (planned).
+13. Nested replies (`ReplyTree`), inline reply composition with media, ancestor breadcrumbs, batched reply fetching, and reply-inclusive `#hashtag` search.
+14. Real-time updates via WebSockets / SSE (planned).
 
 ## License
 

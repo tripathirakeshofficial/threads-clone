@@ -40,6 +40,7 @@ export default defineConfig({
           name: "jsdom",
           globals: true,
           environment: "jsdom",
+          pool: "vmThreads",
           setupFiles: ["./vitest.setup.ts"],
           include: [
             "app/**/!(api)/**/*.{test,spec}.{ts,tsx}",

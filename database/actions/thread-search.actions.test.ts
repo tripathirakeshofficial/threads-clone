@@ -125,14 +125,13 @@ describe("database/actions/thread-search.actions", () => {
       });
     });
 
-    it("queries the indexed hashtags field for #hashtag searches", async () => {
+    it("queries the indexed hashtags field for #hashtag searches (including replies)", async () => {
       leanMock.mockResolvedValue([mockThread]);
       threadCountDocumentsMock.mockResolvedValue(1);
 
       const result = await searchThreads("  #NextJS  ", 1, 10);
 
       const expectedFilter = {
-        parentId: null,
         communityId: null,
         hashtags: "nextjs",
       };
@@ -239,7 +238,7 @@ describe("database/actions/thread-search.actions", () => {
       });
     });
 
-    it("matches hashtags directly and sorts newest-first without regex relevance stages", async () => {
+    it("matches hashtags directly (including replies) and sorts newest-first without regex relevance stages", async () => {
       threadAggregateMock.mockResolvedValue([
         {
           results: [mockThread],
@@ -252,7 +251,6 @@ describe("database/actions/thread-search.actions", () => {
       const pipeline = threadAggregateMock.mock.calls[0][0];
       expect(pipeline[0]).toEqual({
         $match: {
-          parentId: null,
           communityId: null,
           hashtags: "react",
         },
