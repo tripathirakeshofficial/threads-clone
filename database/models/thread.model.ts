@@ -20,6 +20,7 @@ export interface IThread extends Document {
   text: string;
   author: Types.ObjectId;
   parentId: Types.ObjectId | null;
+  quotedThreadId: Types.ObjectId | null;
   communityId: Types.ObjectId | null;
   replyAudience: ReplyAudienceOption;
   media: IThreadMedia[];
@@ -65,6 +66,11 @@ const ThreadSchema = new Schema<IThread>(
       required: true,
     },
     parentId: {
+      type: Schema.Types.ObjectId,
+      ref: "Thread",
+      default: null,
+    },
+    quotedThreadId: {
       type: Schema.Types.ObjectId,
       ref: "Thread",
       default: null,
@@ -125,6 +131,9 @@ ThreadSchema.index({ publicId: 1 }, { unique: true });
 // Optimize user profile feeds and chronological reply lookups.
 ThreadSchema.index({ author: 1, createdAt: -1 });
 ThreadSchema.index({ parentId: 1, createdAt: 1 });
+
+// Optimize quote-count lookups and chronological quote queries.
+ThreadSchema.index({ quotedThreadId: 1, createdAt: -1 });
 
 // Optimize Community feeds and Community-specific reply lookups.
 ThreadSchema.index({ communityId: 1, parentId: 1, createdAt: 1 });

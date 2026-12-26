@@ -7,6 +7,8 @@ const {
   usePathnameMock,
   likeThreadMock,
   unlikeThreadMock,
+  repostThreadMock,
+  unrepostThreadMock,
   deleteThreadMock,
   toastSuccessMock,
   toastErrorMock,
@@ -16,6 +18,8 @@ const {
   usePathnameMock: vi.fn(),
   likeThreadMock: vi.fn(),
   unlikeThreadMock: vi.fn(),
+  repostThreadMock: vi.fn(),
+  unrepostThreadMock: vi.fn(),
   deleteThreadMock: vi.fn(),
   toastSuccessMock: vi.fn(),
   toastErrorMock: vi.fn(),
@@ -39,6 +43,11 @@ vi.mock("sonner", () => ({
 vi.mock("@/lib/actions/like.actions", () => ({
   likeThread: likeThreadMock,
   unlikeThread: unlikeThreadMock,
+}));
+
+vi.mock("@/lib/actions/repost.actions", () => ({
+  repostThread: repostThreadMock,
+  unrepostThread: unrepostThreadMock,
 }));
 
 vi.mock("@/lib/actions/thread.actions", () => ({
@@ -71,6 +80,9 @@ const defaultParams = {
   threadUrl: "/@alice/thread/th_123",
   initialLikeCount: 5,
   initialIsLiked: false,
+  initialRepostCount: 2,
+  initialIsReposted: false,
+  canRepostOrQuote: true,
 };
 
 describe("hooks/useThreadActions", () => {
@@ -79,6 +91,8 @@ describe("hooks/useThreadActions", () => {
     usePathnameMock.mockReturnValue("/");
     likeThreadMock.mockResolvedValue({ success: true });
     unlikeThreadMock.mockResolvedValue({ success: true });
+    repostThreadMock.mockResolvedValue({ success: true });
+    unrepostThreadMock.mockResolvedValue({ success: true });
     deleteThreadMock.mockResolvedValue({ success: true });
   });
 
@@ -88,8 +102,11 @@ describe("hooks/useThreadActions", () => {
     expect(result.current.errorMessage).toBe("");
     expect(result.current.likeCount).toBe(5);
     expect(result.current.isLiked).toBe(false);
+    expect(result.current.repostCount).toBe(2);
+    expect(result.current.isReposted).toBe(false);
     expect(result.current.isDeletePending).toBe(false);
     expect(result.current.isLikePending).toBe(false);
+    expect(result.current.isRepostPending).toBe(false);
 
     act(() => {
       result.current.setErrorMessage("Manual error");
@@ -97,7 +114,7 @@ describe("hooks/useThreadActions", () => {
     expect(result.current.errorMessage).toBe("Manual error");
   });
 
-  it("syncs likeCount and isLiked when initial props change", () => {
+  it("syncs like and repost state when initial props change", () => {
     const { result, rerender } = renderHook(
       (props: typeof defaultParams) => useThreadActions(props),
       { initialProps: defaultParams },
@@ -107,10 +124,14 @@ describe("hooks/useThreadActions", () => {
       ...defaultParams,
       initialLikeCount: 12,
       initialIsLiked: true,
+      initialRepostCount: 7,
+      initialIsReposted: true,
     });
 
     expect(result.current.likeCount).toBe(12);
     expect(result.current.isLiked).toBe(true);
+    expect(result.current.repostCount).toBe(7);
+    expect(result.current.isReposted).toBe(true);
   });
 
   it("ignores handleLike for guests without clearing existing error state", () => {
@@ -259,6 +280,129 @@ describe("hooks/useThreadActions", () => {
       "Unable to update the like. Please try again.",
     );
     expect(refreshMock).not.toHaveBeenCalled();
+  });
+
+  it("ignores handleRepost for guests or when reposting is disallowed and not yet reposted", () => {
+    const { result: guestResult } = renderHook(() =>
+      useThreadActions({ ...defaultParams, isGuest: true }),
+    );
+    act(() => {
+      guestResult.current.handleRepost();
+    });
+
+    const { result: disallowedResult } = renderHook(() =>
+      useThreadActions({
+        ...defaultParams,
+        canRepostOrQuote: false,
+        initialIsReposted: false,
+      }),
+    );
+    act(() => {
+      disallowedResult.current.handleRepost();
+    });
+
+    expect(repostThreadMock).not.toHaveBeenCalled();
+    expect(unrepostThreadMock).not.toHaveBeenCalled();
+  });
+
+  it("optimistically reposts a thread, guards duplicate calls, and refreshes on success", async () => {
+    const deferred = createDeferred<ActionResult>();
+    repostThreadMock.mockReturnValueOnce(deferred.promise);
+
+    const { result } = renderHook(() => useThreadActions(defaultParams));
+
+    act(() => {
+      result.current.handleRepost();
+    });
+
+    expect(result.current.isReposted).toBe(true);
+    expect(result.current.repostCount).toBe(3);
+    expect(result.current.isRepostPending).toBe(true);
+    expect(repostThreadMock).toHaveBeenCalledTimes(1);
+    expect(repostThreadMock).toHaveBeenCalledWith("th_123");
+
+    // Duplicate call while pending is ignored
+    act(() => {
+      result.current.handleRepost();
+    });
+    expect(repostThreadMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      deferred.resolve({ success: true });
+    });
+
+    await waitFor(() => {
+      expect(result.current.isRepostPending).toBe(false);
+    });
+    expect(result.current.isReposted).toBe(true);
+    expect(result.current.repostCount).toBe(3);
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows unreposting even when canRepostOrQuote is false, clamps count at 0, and refreshes", async () => {
+    const { result } = renderHook(() =>
+      useThreadActions({
+        ...defaultParams,
+        canRepostOrQuote: false,
+        initialRepostCount: 0,
+        initialIsReposted: true,
+      }),
+    );
+
+    act(() => {
+      result.current.handleRepost();
+    });
+
+    expect(result.current.isReposted).toBe(false);
+    expect(result.current.repostCount).toBe(0);
+    expect(unrepostThreadMock).toHaveBeenCalledTimes(1);
+    expect(unrepostThreadMock).toHaveBeenCalledWith("th_123");
+
+    await waitFor(() => {
+      expect(result.current.isRepostPending).toBe(false);
+    });
+    expect(refreshMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("rolls back optimistic repost state on failure and rejection", async () => {
+    repostThreadMock
+      .mockResolvedValueOnce({ success: false, message: "Repost blocked." })
+      .mockResolvedValueOnce({ success: false })
+      .mockRejectedValueOnce(new Error("Network error"));
+
+    const { result } = renderHook(() => useThreadActions(defaultParams));
+
+    act(() => {
+      result.current.handleRepost();
+    });
+    await waitFor(() => {
+      expect(result.current.isRepostPending).toBe(false);
+    });
+    expect(result.current.isReposted).toBe(false);
+    expect(result.current.repostCount).toBe(2);
+    expect(result.current.errorMessage).toBe("Repost blocked.");
+
+    act(() => {
+      result.current.handleRepost();
+    });
+    await waitFor(() => {
+      expect(result.current.isRepostPending).toBe(false);
+    });
+    expect(result.current.errorMessage).toBe(
+      "Unable to update repost. Please try again.",
+    );
+
+    act(() => {
+      result.current.handleRepost();
+    });
+    await waitFor(() => {
+      expect(result.current.isRepostPending).toBe(false);
+    });
+    expect(result.current.isReposted).toBe(false);
+    expect(result.current.repostCount).toBe(2);
+    expect(result.current.errorMessage).toBe(
+      "Unable to update repost. Please try again.",
+    );
   });
 
   it("deletes a thread, guards duplicate calls, invokes onSuccess, and redirects to home from threadUrl", async () => {

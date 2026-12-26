@@ -10,13 +10,13 @@ import User, {
 export interface InteractionControlsState {
   allowMentions: AllowMentionsOption;
   defaultReplyAudience: ReplyAudienceOption;
-  hideLikeCounts: boolean;
+  hideCounts: boolean;
 }
 
 export interface UpdateInteractionControlsPayload {
   allowMentions?: AllowMentionsOption;
   defaultReplyAudience?: ReplyAudienceOption;
-  hideLikeCounts?: boolean;
+  hideCounts?: boolean;
 }
 
 export interface ReplyPermissionResult {
@@ -27,7 +27,7 @@ export interface ReplyPermissionResult {
 const DEFAULT_INTERACTION_CONTROLS: InteractionControlsState = {
   allowMentions: "everyone",
   defaultReplyAudience: "everyone",
-  hideLikeCounts: false,
+  hideCounts: false,
 };
 
 const toObjectId = (id: string | Types.ObjectId): Types.ObjectId =>
@@ -37,7 +37,7 @@ const normalizeControls = (
   doc?: {
     allowMentions?: AllowMentionsOption;
     defaultReplyAudience?: ReplyAudienceOption;
-    hideLikeCounts?: boolean;
+    hideCounts?: boolean;
   } | null,
 ): InteractionControlsState => ({
   allowMentions:
@@ -45,8 +45,8 @@ const normalizeControls = (
   defaultReplyAudience:
     doc?.defaultReplyAudience ??
     DEFAULT_INTERACTION_CONTROLS.defaultReplyAudience,
-  hideLikeCounts: Boolean(
-    doc?.hideLikeCounts ?? DEFAULT_INTERACTION_CONTROLS.hideLikeCounts,
+  hideCounts: Boolean(
+    doc?.hideCounts ?? DEFAULT_INTERACTION_CONTROLS.hideCounts,
   ),
 });
 
@@ -56,11 +56,11 @@ export async function getUserInteractionControls(
   await connectToDatabase();
 
   const user = await User.findById(toObjectId(userIdInput))
-    .select("allowMentions defaultReplyAudience hideLikeCounts")
+    .select("allowMentions defaultReplyAudience hideCounts")
     .lean<{
       allowMentions?: AllowMentionsOption;
       defaultReplyAudience?: ReplyAudienceOption;
-      hideLikeCounts?: boolean;
+      hideCounts?: boolean;
     } | null>();
 
   if (!user) {
@@ -83,8 +83,8 @@ export async function updateUserInteractionControls(
   if (payload.defaultReplyAudience !== undefined) {
     updateDoc.defaultReplyAudience = payload.defaultReplyAudience;
   }
-  if (payload.hideLikeCounts !== undefined) {
-    updateDoc.hideLikeCounts = payload.hideLikeCounts;
+  if (payload.hideCounts !== undefined) {
+    updateDoc.hideCounts = payload.hideCounts;
   }
 
   const updated = await User.findByIdAndUpdate(
@@ -92,11 +92,11 @@ export async function updateUserInteractionControls(
     { $set: updateDoc },
     { new: true, runValidators: true },
   )
-    .select("allowMentions defaultReplyAudience hideLikeCounts")
+    .select("allowMentions defaultReplyAudience hideCounts")
     .lean<{
       allowMentions?: AllowMentionsOption;
       defaultReplyAudience?: ReplyAudienceOption;
-      hideLikeCounts?: boolean;
+      hideCounts?: boolean;
     } | null>();
 
   if (!updated) {

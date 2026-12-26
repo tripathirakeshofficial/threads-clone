@@ -59,7 +59,7 @@ describe("lib/actions/settings.actions", () => {
     authMock.mockResolvedValueOnce({ userId: null });
 
     const result = await updateInteractionControlsAction({
-      hideLikeCounts: true,
+      hideCounts: true,
     });
 
     expect(result).toEqual({
@@ -74,7 +74,7 @@ describe("lib/actions/settings.actions", () => {
     getUserByClerkIdMock.mockResolvedValueOnce(null);
 
     const result = await updateInteractionControlsAction({
-      hideLikeCounts: true,
+      hideCounts: true,
     });
 
     expect(result).toEqual({
@@ -93,7 +93,7 @@ describe("lib/actions/settings.actions", () => {
     updateUserInteractionControlsMock.mockResolvedValueOnce(null);
 
     const result = await updateInteractionControlsAction({
-      hideLikeCounts: true,
+      hideCounts: true,
     });
 
     expect(result).toEqual({
@@ -107,7 +107,7 @@ describe("lib/actions/settings.actions", () => {
     const updatedState = {
       allowMentions: "following" as const,
       defaultReplyAudience: "mentioned" as const,
-      hideLikeCounts: true,
+      hideCounts: true,
     };
 
     authMock.mockResolvedValueOnce({ userId: "clerk_123" });
@@ -120,13 +120,13 @@ describe("lib/actions/settings.actions", () => {
     const result = await updateInteractionControlsAction({
       allowMentions: "following",
       defaultReplyAudience: "mentioned",
-      hideLikeCounts: true,
+      hideCounts: true,
     });
 
     expect(updateUserInteractionControlsMock).toHaveBeenCalledWith("user_1", {
       allowMentions: "following",
       defaultReplyAudience: "mentioned",
-      hideLikeCounts: true,
+      hideCounts: true,
     });
     expect(revalidatePathMock).toHaveBeenCalledWith("/settings");
     expect(revalidatePathMock).toHaveBeenCalledWith("/");
@@ -153,7 +153,7 @@ describe("lib/actions/settings.actions", () => {
     );
 
     const result = await updateInteractionControlsAction({
-      hideLikeCounts: false,
+      hideCounts: false,
     });
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(

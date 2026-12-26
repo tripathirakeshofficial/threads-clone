@@ -114,7 +114,7 @@ describe("app/(root)/settings/page", () => {
     getUserInteractionControlsMock.mockResolvedValueOnce({
       allowMentions: "following",
       defaultReplyAudience: "mentioned",
-      hideLikeCounts: true,
+      hideCounts: true,
     });
   };
 
@@ -162,7 +162,7 @@ describe("app/(root)/settings/page", () => {
     expect(interactionControlsCardMock.mock.calls[0][0]).toEqual({
       initialAllowMentions: "following",
       initialDefaultReplyAudience: "mentioned",
-      initialHideLikeCounts: true,
+      initialHideCounts: true,
     });
   });
 
@@ -186,7 +186,7 @@ describe("app/(root)/settings/page", () => {
     expect(interactionControlsCardMock.mock.calls[0][0]).toEqual({
       initialAllowMentions: "everyone",
       initialDefaultReplyAudience: "everyone",
-      initialHideLikeCounts: false,
+      initialHideCounts: false,
     });
   });
 

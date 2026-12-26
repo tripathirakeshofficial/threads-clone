@@ -80,7 +80,7 @@ describe("database/actions/settings.actions", () => {
       expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
       expect(userFindByIdMock).toHaveBeenCalledWith(userId);
       expect(userSelectMock).toHaveBeenCalledWith(
-        "allowMentions defaultReplyAudience hideLikeCounts",
+        "allowMentions defaultReplyAudience hideCounts",
       );
       expect(result).toBeNull();
     });
@@ -93,7 +93,7 @@ describe("database/actions/settings.actions", () => {
       expect(result).toEqual({
         allowMentions: "everyone",
         defaultReplyAudience: "everyone",
-        hideLikeCounts: false,
+        hideCounts: false,
       });
     });
   });
@@ -103,12 +103,12 @@ describe("database/actions/settings.actions", () => {
       userLeanMock.mockResolvedValueOnce(null);
 
       const result = await updateUserInteractionControls(userId, {
-        hideLikeCounts: true,
+        hideCounts: true,
       });
 
       expect(userFindByIdAndUpdateMock).toHaveBeenCalledWith(
         userId,
-        { $set: { hideLikeCounts: true } },
+        { $set: { hideCounts: true } },
         { new: true, runValidators: true },
       );
       expect(result).toBeNull();
@@ -118,24 +118,24 @@ describe("database/actions/settings.actions", () => {
       userLeanMock.mockResolvedValueOnce({
         allowMentions: "none",
         defaultReplyAudience: "mentioned",
-        hideLikeCounts: true,
+        hideCounts: true,
       });
 
       const result = await updateUserInteractionControls(userId.toString(), {
         allowMentions: "none",
         defaultReplyAudience: undefined,
-        hideLikeCounts: true,
+        hideCounts: true,
       });
 
       expect(userFindByIdAndUpdateMock).toHaveBeenCalledWith(
         userId,
-        { $set: { allowMentions: "none", hideLikeCounts: true } },
+        { $set: { allowMentions: "none", hideCounts: true } },
         { new: true, runValidators: true },
       );
       expect(result).toEqual({
         allowMentions: "none",
         defaultReplyAudience: "mentioned",
-        hideLikeCounts: true,
+        hideCounts: true,
       });
     });
 
@@ -143,7 +143,7 @@ describe("database/actions/settings.actions", () => {
       userLeanMock.mockResolvedValueOnce({
         allowMentions: "everyone",
         defaultReplyAudience: "following",
-        hideLikeCounts: false,
+        hideCounts: false,
       });
 
       const result = await updateUserInteractionControls(userId, {
@@ -158,7 +158,7 @@ describe("database/actions/settings.actions", () => {
       expect(result).toEqual({
         allowMentions: "everyone",
         defaultReplyAudience: "following",
-        hideLikeCounts: false,
+        hideCounts: false,
       });
     });
   });

@@ -27,12 +27,18 @@ interface SelectedImage {
 
 interface ThreadComposerProps {
   communityId?: string;
+  quotedThreadId?: string;
   placeholder?: string;
+  submitLabel?: string;
+  onSuccess?: () => void;
 }
 
 const ThreadComposer = ({
   communityId,
+  quotedThreadId,
   placeholder = "What's happening?",
+  submitLabel = "Post",
+  onSuccess,
 }: ThreadComposerProps) => {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
@@ -163,27 +169,50 @@ const ThreadComposer = ({
         }));
       }
 
-      const payload = communityId
-        ? { text, media, communityId }
-        : { text, media };
+      const payload: {
+        text: string;
+        media: { url: string; key: string }[];
+        communityId?: string;
+        quotedThreadId?: string;
+      } = { text, media };
+
+      if (communityId) {
+        payload.communityId = communityId;
+      }
+
+      if (quotedThreadId) {
+        payload.quotedThreadId = quotedThreadId;
+      }
+
       const result = await createThread(payload);
 
       if (!result.success) {
         setErrorMessage(result.message);
-        toast.error("Unable to create thread.");
+        toast.error(
+          quotedThreadId
+            ? "Unable to create quote."
+            : "Unable to create thread.",
+        );
         return;
       }
 
       selectedImages.forEach((item) => URL.revokeObjectURL(item.previewUrl));
       setSelectedImages([]);
       setText("");
-      toast.success("Thread created successfully.");
+      toast.success(
+        quotedThreadId
+          ? "Quote created successfully."
+          : "Thread created successfully.",
+      );
+      onSuccess?.();
       router.refresh();
     } catch {
       const message = "Unable to publish your thread. Please try again.";
 
       setErrorMessage(message);
-      toast.error("Unable to create thread.");
+      toast.error(
+        quotedThreadId ? "Unable to create quote." : "Unable to create thread.",
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -286,7 +315,7 @@ const ThreadComposer = ({
         </div>
 
         <Button type="submit" disabled={isSubmitting || !canSubmit}>
-          {isSubmitting ? "Publishing..." : "Post"}
+          {isSubmitting ? "Publishing..." : submitLabel}
         </Button>
       </div>
 

@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 
 import connectToDatabase from "@/database";
 import Like from "@/database/models/like.model";
+import Repost from "@/database/models/repost.model";
 import Thread, { type IThreadMedia } from "@/database/models/thread.model";
 import type { ReplyAudienceOption } from "@/database/models/user.model";
 
@@ -16,6 +17,7 @@ export {
 } from "./thread-search.actions";
 
 const MAX_PUBLIC_ID_ATTEMPTS = 3;
+const AUTHOR_SELECT = "name username image hideCounts isPrivate";
 
 export interface ThreadRecord {
   _id: Types.ObjectId;
@@ -28,13 +30,15 @@ export interface ThreadRecord {
   createdAt: Date;
   updatedAt: Date;
   parentId: Types.ObjectId | null;
+  quotedThreadId?: Types.ObjectId | null;
   communityId?: Types.ObjectId | null;
   author: {
     _id: Types.ObjectId;
     name: string;
     username: string;
     image: string;
-    hideLikeCounts?: boolean;
+    hideCounts?: boolean;
+    isPrivate?: boolean;
   } | null;
 }
 
@@ -126,6 +130,7 @@ export async function createThread(data: {
   hashtags?: string[];
   authorId: Types.ObjectId;
   parentId?: Types.ObjectId | null;
+  quotedThreadId?: Types.ObjectId | null;
   communityId?: Types.ObjectId | null;
   replyAudience?: ReplyAudienceOption;
 }) {
@@ -142,6 +147,7 @@ export async function createThread(data: {
         hashtags: data.hashtags ?? [],
         author: data.authorId,
         parentId: data.parentId ?? null,
+        quotedThreadId: data.quotedThreadId ?? null,
         communityId: data.communityId ?? null,
         replyAudience: data.replyAudience ?? "everyone",
       });
@@ -165,7 +171,7 @@ export async function getFeedThreads(): Promise<ThreadRecord[]> {
     communityId: null,
   })
     .sort({ createdAt: -1 })
-    .populate("author", "name username image hideLikeCounts")
+    .populate("author", AUTHOR_SELECT)
     .lean<ThreadRecord[]>();
 }
 
@@ -199,7 +205,7 @@ export async function getPaginatedFeedThreads(options?: {
   const rows = await Thread.find(filter)
     .sort({ createdAt: -1, _id: -1 })
     .limit(limit + 1)
-    .populate("author", "name username image hideLikeCounts")
+    .populate("author", AUTHOR_SELECT)
     .lean<ThreadRecord[]>();
 
   const hasMore = rows.length > limit;
@@ -232,7 +238,7 @@ export async function getCommunityThreads(
     parentId: null,
   })
     .sort({ createdAt: -1 })
-    .populate("author", "name username image hideLikeCounts")
+    .populate("author", AUTHOR_SELECT)
     .lean<ThreadRecord[]>();
 }
 
@@ -269,7 +275,7 @@ export async function getPaginatedCommunityThreads(
   const rows = await Thread.find(filter)
     .sort({ createdAt: -1, _id: -1 })
     .limit(limit + 1)
-    .populate("author", "name username image hideLikeCounts")
+    .populate("author", AUTHOR_SELECT)
     .lean<ThreadRecord[]>();
 
   const hasMore = rows.length > limit;
@@ -302,7 +308,7 @@ export async function getUserThreads(
     parentId: null,
   })
     .sort({ createdAt: -1 })
-    .populate("author", "name username image hideLikeCounts")
+    .populate("author", AUTHOR_SELECT)
     .lean<ThreadRecord[]>();
 }
 
@@ -325,8 +331,26 @@ export async function getThreadById(
   await connectToDatabase();
 
   return Thread.findById(threadId)
-    .populate("author", "name username image hideLikeCounts")
+    .populate("author", AUTHOR_SELECT)
     .lean<ThreadRecord | null>();
+}
+
+// Batch-retrieve threads by their MongoDB IDs (used for quoted previews and repost feeds).
+export async function getThreadsByIds(
+  threadIds: Types.ObjectId[],
+): Promise<ThreadRecord[]> {
+  if (threadIds.length === 0) {
+    return [];
+  }
+
+  await connectToDatabase();
+
+  return Thread.find({
+    _id: { $in: threadIds },
+    parentId: null,
+  })
+    .populate("author", AUTHOR_SELECT)
+    .lean<ThreadRecord[]>();
 }
 
 // Retrieve a top-level thread using its public ID and author's username.
@@ -343,7 +367,7 @@ export async function getThreadByPublicId(
     .populate({
       path: "author",
       match: { username },
-      select: "name username image hideLikeCounts",
+      select: AUTHOR_SELECT,
     })
     .lean<ThreadRecord | null>();
 }
@@ -356,7 +380,7 @@ export async function getThreadReplies(
 
   return Thread.find({ parentId })
     .sort({ createdAt: 1 })
-    .populate("author", "name username image hideLikeCounts")
+    .populate("author", AUTHOR_SELECT)
     .lean<ThreadRecord[]>();
 }
 
@@ -429,7 +453,7 @@ export async function getReplySummaries(
 }
 
 // Delete a thread and all its descendant replies, or delete one reply only.
-// Remove associated likes and threads atomically in a MongoDB transaction.
+// Remove associated likes, reposts, and threads atomically in a MongoDB transaction.
 export async function deleteThread(threadId: Types.ObjectId) {
   const mongoose = await connectToDatabase();
   const session = await mongoose.startSession();
@@ -471,7 +495,10 @@ export async function deleteThread(threadId: Types.ObjectId) {
         (t.media ?? []).map((item) => item.key).filter(Boolean),
       );
 
-      await Like.deleteMany({ threadId: { $in: threadIds } }, { session });
+      await Promise.all([
+        Like.deleteMany({ threadId: { $in: threadIds } }, { session }),
+        Repost.deleteMany({ threadId: { $in: threadIds } }, { session }),
+      ]);
 
       const result = await Thread.deleteMany(
         { _id: { $in: threadIds } },

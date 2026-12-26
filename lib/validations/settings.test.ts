@@ -48,7 +48,7 @@ describe("lib/validations/settings", () => {
       const parsed = InteractionControlsSchema.safeParse({
         allowMentions: "following",
         defaultReplyAudience: "mentioned",
-        hideLikeCounts: true,
+        hideCounts: true,
       });
 
       expect(parsed.success).toBe(true);
@@ -56,7 +56,7 @@ describe("lib/validations/settings", () => {
         expect(parsed.data).toEqual({
           allowMentions: "following",
           defaultReplyAudience: "mentioned",
-          hideLikeCounts: true,
+          hideCounts: true,
         });
       }
     });
@@ -66,7 +66,7 @@ describe("lib/validations/settings", () => {
         InteractionControlsSchema.safeParse({
           allowMentions: "nobody",
           defaultReplyAudience: "everyone",
-          hideLikeCounts: false,
+          hideCounts: false,
         }).success,
       ).toBe(false);
 
@@ -74,7 +74,7 @@ describe("lib/validations/settings", () => {
         InteractionControlsSchema.safeParse({
           allowMentions: "everyone",
           defaultReplyAudience: "followers_only",
-          hideLikeCounts: false,
+          hideCounts: false,
         }).success,
       ).toBe(false);
 
@@ -90,8 +90,7 @@ describe("lib/validations/settings", () => {
   describe("UpdateInteractionControlsSchema", () => {
     it("accepts partial updates with at least one field", () => {
       expect(
-        UpdateInteractionControlsSchema.safeParse({ hideLikeCounts: true })
-          .success,
+        UpdateInteractionControlsSchema.safeParse({ hideCounts: true }).success,
       ).toBe(true);
       expect(
         UpdateInteractionControlsSchema.safeParse({ allowMentions: "none" })

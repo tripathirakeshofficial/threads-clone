@@ -27,7 +27,7 @@ import {
 import { buildThreadCardData } from "@/lib/utils/thread.utils";
 import { ThreadValidation } from "@/lib/validations/thread";
 
-// Create a thread or reply using the authenticated user's MongoDB ID.
+// Create a thread, quote, or reply using the authenticated user's MongoDB ID.
 export async function createThread(values: unknown) {
   const { userId } = await auth();
 
@@ -59,11 +59,17 @@ export async function createThread(values: unknown) {
       };
     }
 
-    const { text, media, parentId, communityId } = validationResult.data;
+    const { text, media, parentId, quotedThreadId, communityId } =
+      validationResult.data;
 
     let effectiveCommunityId: Types.ObjectId | null = communityId
       ? new Types.ObjectId(communityId)
       : null;
+
+    let quotedThreadMeta: {
+      publicId: string;
+      authorUsername: string | null;
+    } | null = null;
 
     if (parentId) {
       const parentThread = await getThreadById(parentId);
@@ -95,6 +101,49 @@ export async function createThread(values: unknown) {
 
       // Replies always inherit their parent thread's community.
       effectiveCommunityId = parentThread.communityId ?? null;
+    }
+
+    if (quotedThreadId) {
+      const quotedThread = await getThreadById(quotedThreadId);
+
+      if (!quotedThread) {
+        return {
+          success: false,
+          message: "The thread you're quoting no longer exists.",
+        };
+      }
+
+      if (quotedThread.parentId !== null) {
+        return {
+          success: false,
+          message: "Replies cannot be quoted yet.",
+        };
+      }
+
+      if (quotedThread.author?.isPrivate) {
+        return {
+          success: false,
+          message: "Threads from private accounts cannot be quoted.",
+        };
+      }
+
+      if (quotedThread.communityId) {
+        const quotedCommunity = await getCommunityById(
+          quotedThread.communityId,
+        );
+
+        if (!quotedCommunity || quotedCommunity.visibility === "private") {
+          return {
+            success: false,
+            message: "Threads from private communities cannot be quoted.",
+          };
+        }
+      }
+
+      quotedThreadMeta = {
+        publicId: quotedThread.publicId,
+        authorUsername: quotedThread.author?.username ?? null,
+      };
     }
 
     let communityPublicId: string | null = null;
@@ -145,6 +194,9 @@ export async function createThread(values: unknown) {
       hashtags,
       authorId: user._id,
       parentId: parentId ? new Types.ObjectId(parentId) : null,
+      quotedThreadId: quotedThreadId
+        ? new Types.ObjectId(quotedThreadId)
+        : null,
       communityId: effectiveCommunityId,
       replyAudience: parentId
         ? "everyone"
@@ -152,6 +204,7 @@ export async function createThread(values: unknown) {
     });
 
     revalidatePath("/");
+    revalidatePath(`/@${user.username}`);
 
     if (communityPublicId) {
       revalidatePath(`/communities/${communityPublicId}`);
@@ -161,11 +214,19 @@ export async function createThread(values: unknown) {
       revalidatePath(`/thread/${parentId}`);
     }
 
+    if (quotedThreadMeta?.authorUsername) {
+      revalidatePath(
+        `/@${quotedThreadMeta.authorUsername}/thread/${quotedThreadMeta.publicId}`,
+      );
+    }
+
     return {
       success: true,
       message: parentId
         ? "Reply created successfully."
-        : "Thread created successfully.",
+        : quotedThreadId
+          ? "Quote created successfully."
+          : "Thread created successfully.",
     };
   } catch {
     return {

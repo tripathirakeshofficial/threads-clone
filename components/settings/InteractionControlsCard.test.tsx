@@ -25,7 +25,7 @@ describe("components/settings/InteractionControlsCard", () => {
   const defaultProps = {
     initialAllowMentions: "everyone" as const,
     initialDefaultReplyAudience: "everyone" as const,
-    initialHideLikeCounts: false,
+    initialHideCounts: false,
   };
 
   it("renders initial interaction control values", () => {
@@ -50,7 +50,7 @@ describe("components/settings/InteractionControlsCard", () => {
     ).toBeChecked();
 
     expect(
-      screen.getByRole("switch", { name: "Toggle hide like counts" }),
+      screen.getByRole("switch", { name: "Toggle hide interaction counts" }),
     ).toHaveAttribute("aria-checked", "false");
   });
 
@@ -60,7 +60,7 @@ describe("components/settings/InteractionControlsCard", () => {
       data: {
         allowMentions: "following",
         defaultReplyAudience: "everyone",
-        hideLikeCounts: false,
+        hideCounts: false,
       },
       message: "Interaction settings updated.",
     });
@@ -125,7 +125,7 @@ describe("components/settings/InteractionControlsCard", () => {
         data: {
           allowMentions: "everyone",
           defaultReplyAudience: "mentioned",
-          hideLikeCounts: false,
+          hideCounts: false,
         },
         message: "Interaction settings updated.",
       })
@@ -167,14 +167,14 @@ describe("components/settings/InteractionControlsCard", () => {
     expect(followingRadio).not.toBeChecked();
   });
 
-  it("toggles hideLikeCounts on success and reverts on failure", async () => {
+  it("toggles hideCounts on success and reverts on failure", async () => {
     updateInteractionControlsActionMock
       .mockResolvedValueOnce({
         success: true,
         data: {
           allowMentions: "everyone",
           defaultReplyAudience: "everyone",
-          hideLikeCounts: true,
+          hideCounts: true,
         },
         message: "Interaction settings updated.",
       })
@@ -186,14 +186,14 @@ describe("components/settings/InteractionControlsCard", () => {
     render(<InteractionControlsCard {...defaultProps} />);
 
     const toggleSwitch = screen.getByRole("switch", {
-      name: "Toggle hide like counts",
+      name: "Toggle hide interaction counts",
     });
 
     fireEvent.click(toggleSwitch);
 
     await waitFor(() => {
       expect(updateInteractionControlsActionMock).toHaveBeenCalledWith({
-        hideLikeCounts: true,
+        hideCounts: true,
       });
     });
     expect(toggleSwitch).toHaveAttribute("aria-checked", "true");

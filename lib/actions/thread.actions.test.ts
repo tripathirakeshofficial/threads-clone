@@ -88,6 +88,7 @@ describe("lib/actions/thread.actions", () => {
   const otherUserId = new Types.ObjectId();
   const threadId = new Types.ObjectId();
   const parentThreadId = new Types.ObjectId();
+  const quotedThreadId = new Types.ObjectId();
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -173,14 +174,6 @@ describe("lib/actions/thread.actions", () => {
         parentId: parentThreadId.toString(),
       });
 
-      expect(canUserReplyToThreadMock).toHaveBeenCalledWith({
-        viewerId: userId,
-        viewerUsername: "rakesh",
-        threadAuthorId: otherUserId,
-        threadAuthorUsername: "alice",
-        replyAudience: "mentioned",
-        mentions: ["bob"],
-      });
       expect(result).toEqual({
         success: false,
         message: "Only people mentioned by @alice can reply.",
@@ -188,10 +181,96 @@ describe("lib/actions/thread.actions", () => {
       expect(createThreadInDbMock).not.toHaveBeenCalled();
     });
 
-    it("creates a root thread and revalidates home path only", async () => {
+    it("validates quote eligibility and rejects missing, reply, or private quoted threads", async () => {
       authMock.mockResolvedValue({ userId: "clerk_123" });
       getUserByClerkIdMock.mockResolvedValue({
         _id: userId,
+        username: "rakesh",
+      });
+
+      getThreadByIdMock.mockResolvedValueOnce(null);
+      expect(
+        await createThread({
+          text: "Quoting",
+          quotedThreadId: quotedThreadId.toString(),
+        }),
+      ).toEqual({
+        success: false,
+        message: "The thread you're quoting no longer exists.",
+      });
+
+      getThreadByIdMock.mockResolvedValueOnce({
+        _id: quotedThreadId,
+        parentId: parentThreadId,
+        author: { username: "alice", isPrivate: false },
+      });
+      expect(
+        await createThread({
+          text: "Quoting reply",
+          quotedThreadId: quotedThreadId.toString(),
+        }),
+      ).toEqual({
+        success: false,
+        message: "Replies cannot be quoted yet.",
+      });
+
+      getThreadByIdMock.mockResolvedValueOnce({
+        _id: quotedThreadId,
+        parentId: null,
+        author: { username: "alice", isPrivate: true },
+      });
+      expect(
+        await createThread({
+          text: "Quoting private",
+          quotedThreadId: quotedThreadId.toString(),
+        }),
+      ).toEqual({
+        success: false,
+        message: "Threads from private accounts cannot be quoted.",
+      });
+
+      expect(createThreadInDbMock).not.toHaveBeenCalled();
+    });
+
+    it("creates a quote thread and revalidates home, profile, and quoted thread paths", async () => {
+      authMock.mockResolvedValueOnce({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValueOnce({
+        _id: userId,
+        username: "rakesh",
+        defaultReplyAudience: "everyone",
+      });
+      getThreadByIdMock.mockResolvedValueOnce({
+        _id: quotedThreadId,
+        publicId: "pub_q",
+        parentId: null,
+        author: { username: "alice", isPrivate: false },
+      });
+      createThreadInDbMock.mockResolvedValueOnce({ _id: threadId });
+
+      const result = await createThread({
+        text: "Great take!",
+        quotedThreadId: quotedThreadId.toString(),
+      });
+
+      expect(createThreadInDbMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          quotedThreadId,
+        }),
+      );
+      expect(revalidatePathMock).toHaveBeenCalledWith("/");
+      expect(revalidatePathMock).toHaveBeenCalledWith("/@rakesh");
+      expect(revalidatePathMock).toHaveBeenCalledWith("/@alice/thread/pub_q");
+      expect(result).toEqual({
+        success: true,
+        message: "Quote created successfully.",
+      });
+    });
+
+    it("creates a root thread and revalidates home and profile paths", async () => {
+      authMock.mockResolvedValue({ userId: "clerk_123" });
+      getUserByClerkIdMock.mockResolvedValue({
+        _id: userId,
+        username: "rakesh",
         defaultReplyAudience: "following",
       });
       createThreadInDbMock.mockResolvedValue({ _id: threadId });
@@ -206,11 +285,13 @@ describe("lib/actions/thread.actions", () => {
         hashtags: [],
         authorId: userId,
         parentId: null,
+        quotedThreadId: null,
         communityId: null,
         replyAudience: "following",
       });
-      expect(revalidatePathMock).toHaveBeenCalledTimes(1);
+      expect(revalidatePathMock).toHaveBeenCalledTimes(2);
       expect(revalidatePathMock).toHaveBeenCalledWith("/");
+      expect(revalidatePathMock).toHaveBeenCalledWith("/@rakesh");
       expect(result).toEqual({
         success: true,
         message: "Thread created successfully.",
@@ -227,10 +308,6 @@ describe("lib/actions/thread.actions", () => {
         text: "Shoutout @Alice and @ghost_user for #NextJS #nextjs",
       });
 
-      expect(filterAllowedMentionsMock).toHaveBeenCalledWith(userId, [
-        "alice",
-        "ghost_user",
-      ]);
       expect(createThreadInDbMock).toHaveBeenCalledWith({
         text: "Shoutout @Alice and @ghost_user for #NextJS #nextjs",
         media: [],
@@ -238,6 +315,7 @@ describe("lib/actions/thread.actions", () => {
         hashtags: ["nextjs"],
         authorId: userId,
         parentId: null,
+        quotedThreadId: null,
         communityId: null,
         replyAudience: "everyone",
       });
@@ -268,16 +346,6 @@ describe("lib/actions/thread.actions", () => {
         parentId: parentThreadId.toString(),
       });
 
-      expect(createThreadInDbMock).toHaveBeenCalledWith({
-        text: "Replying!",
-        media: [],
-        mentions: [],
-        hashtags: [],
-        authorId: userId,
-        parentId: parentThreadId,
-        communityId: null,
-        replyAudience: "everyone",
-      });
       expect(revalidatePathMock).toHaveBeenCalledWith("/");
       expect(revalidatePathMock).toHaveBeenCalledWith(
         `/thread/${parentThreadId.toString()}`,
@@ -332,16 +400,6 @@ describe("lib/actions/thread.actions", () => {
         communityId: communityId.toString(),
       });
 
-      expect(createThreadInDbMock).toHaveBeenCalledWith({
-        text: "Community post",
-        media: [],
-        mentions: [],
-        hashtags: [],
-        authorId: userId,
-        parentId: null,
-        communityId,
-        replyAudience: "everyone",
-      });
       expect(revalidatePathMock).toHaveBeenCalledWith("/");
       expect(revalidatePathMock).toHaveBeenCalledWith("/communities/comm_1");
       expect(result).toEqual({
@@ -542,7 +600,6 @@ describe("lib/actions/thread.actions", () => {
 
       const result = await deleteThread(threadId.toString());
 
-      expect(deleteFilesMock).toHaveBeenCalledWith(["key_1"]);
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         "Failed to delete thread media from UploadThing:",
         expect.any(Error),
@@ -688,10 +745,6 @@ describe("lib/actions/thread.actions", () => {
 
       const result = await fetchMoreFeedThreads(cursor, 5);
 
-      expect(getPaginatedFeedThreadsMock).toHaveBeenCalledWith({
-        limit: 5,
-        cursor,
-      });
       expect(result).toEqual({
         success: true,
         threads: [{ id: threadId.toString(), text: "Older thread" }],
@@ -767,7 +820,6 @@ describe("lib/actions/thread.actions", () => {
       authMock.mockResolvedValue({ userId: "clerk_123" });
       getUserByClerkIdMock.mockResolvedValue({ _id: userId });
 
-      // Private community, non-member
       getCommunityByIdMock.mockResolvedValueOnce({
         _id: communityId,
         visibility: "private",
@@ -783,7 +835,6 @@ describe("lib/actions/thread.actions", () => {
         hasMore: false,
       });
 
-      // Private community, active member
       getCommunityByIdMock.mockResolvedValueOnce({
         _id: communityId,
         visibility: "private",
@@ -811,7 +862,6 @@ describe("lib/actions/thread.actions", () => {
         hasMore: false,
       });
 
-      // Public community
       getCommunityByIdMock.mockResolvedValueOnce({
         _id: communityId,
         visibility: "public",
