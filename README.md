@@ -2,13 +2,13 @@
 
 A full-stack social media application inspired by Threads, built with Next.js 16, React 19, TypeScript, Tailwind CSS v4, Clerk, and MongoDB.
 
-The project focuses on building a maintainable social platform with authentication, user profiles, follow relationships, private accounts, interaction controls, text and image threads, cursor-based infinite scrolling, replies, social interactions, an activity and notifications feed, unified search, mentions and hashtags, communities, and dark/light theming.
+The project focuses on building a maintainable social platform with authentication, user profiles, follow relationships, private accounts, interaction controls, text and image threads, reposts and quote threads, cursor-based infinite scrolling, replies, social interactions, an activity and notifications feed, unified search, mentions and hashtags, communities, and dark/light theming.
 
 **Repository:** [threads-clone](https://github.com/tripathirakeshofficial/threads-clone)
 
 ## Current Status
 
-Authentication, user onboarding, profile editing with live username availability checks, follow relationships and private accounts, tabbed account settings (privacy, interaction controls, and appearance), dark/light mode theming, thread creation (text and media), cursor-based infinite scroll for home and community feeds, public user profiles, guest profile access, thread details, replies and reply previews, thread and reply deletion with media cleanup, like interactions, an activity feed with unread badges and inline request actions, unified search, mentions and hashtags, communities, community threads, right-sidebar discovery widgets, and member role management are implemented.
+Authentication, user onboarding, profile editing with live username availability checks, follow relationships and private accounts, tabbed account settings (privacy, interaction controls, and appearance), dark/light mode theming, thread creation (text and media), reposts and quote threads (with `QuotedThreadCard`, `QuoteThreadDialog`, and a profile **Reposts** tab), cursor-based infinite scroll for home and community feeds, public user profiles, guest profile access, thread details, replies and reply previews, thread and reply deletion with media cleanup, like interactions, an activity feed with unread badges and inline request actions, unified search, mentions and hashtags, communities, community threads, right-sidebar discovery widgets, and member role management are implemented.
 
 Search supports people, usernames, and threads through a dedicated search page and autocomplete. Results include relevance-based ranking for the combined Top view, category-specific filtering, pagination, and validated server-side search requests.
 
@@ -18,7 +18,7 @@ Activity (`/activity`) aggregates follows, likes, replies, mentions, and communi
 
 Thread, profile, and community navigation use public URLs based on usernames and cryptographically generated public IDs. Both `(root)` and `(public)` layouts use a shared `2:6:2` grid shell with independent middle-column scrolling, with authenticated sidebars and the right sidebar gated to signed-in users with a database profile. Guests can view public profiles and threads, while authenticated profile owners and active community members can create and manage threads. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
 
-The repository includes an automated Vitest test suite covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**117 test files, 892 tests** passing, with **99.23% statements**, **95.57%+ branches**, **99.69% functions**, and **99.57% lines** across the configured scope).
+The repository includes an automated Vitest test suite covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**122 test files, 930 tests** passing, with **99.04% statements**, **95.48% branches**, **99.57% functions**, and **99.36% lines** across the configured scope).
 
 Development is ongoing, with real-time updates (WebSockets / SSE) planned.
 
@@ -30,6 +30,7 @@ Development is ongoing, with real-time updates (WebSockets / SSE) planned.
 - User onboarding and MongoDB profile creation with profile photo uploads via UploadThing.
 - User profiles with name, username, bio, and profile image, plus an in-place `EditProfileModal` with debounced username availability checks, reserved-username protection, and avatar uploads.
 - Follow system (`FollowButton`, `FollowListModal`) supporting public follows, private-account follow requests, approve/decline actions, follower/following/request lists, and private profile content gating.
+- Reposts and quote threads (`repost.actions.ts`, `QuoteThreadDialog`, `QuotedThreadCard`, `useThreadActions`) supporting optimistic repost/unrepost toggles on eligible public top-level threads, quoting threads, unavailable-source fallbacks, and a **Reposts** tab on `/@[username]` with ordered hydration and privacy filtering.
 - Activity & notifications feed (`/activity`, `ActivityFeedClient`) with category tabs (`All`, `Follows`, `Likes`, `Replies`, `Mentions`, `Communities`), cursor-based pagination, optimistic per-item and bulk mark-as-read controls, live unread badges in `LeftSidebar` and `Bottombar`, and inline approve/decline actions for pending follow and community join requests.
 - Tabbed `/settings` page (`SettingsSectionTabs`: `Privacy`, `Notifications`, `Content`, `Account`, `Appearance`) featuring account privacy toggles (`PrivacySettingsCard`, including automatic approval of pending follow requests when switching to public), interaction controls (`InteractionControlsCard` for `@mention` permissions, default reply audience, and hiding like counts with optimistic updates), and theme controls (`AppearanceSettingsCard`).
 - Dark and light mode theming powered by `next-themes` (`ThemeProvider`, `ThemeToggleButton` in the top bar, and appearance settings).
@@ -63,15 +64,21 @@ Development is ongoing, with real-time updates (WebSockets / SSE) planned.
 
 Individual top-level threads use public URLs:
 
+```text
 /@username/thread/:publicId
+```
 
 Example:
 
+```text
 /@funnysanta/thread/IrIWDz9IH4dyQk8H
+```
 
 The public URL is rewritten internally to:
 
+```text
 /profile/:username/thread/:publicId
+```
 
 Both routes use the same shared thread-detail component.
 
@@ -107,49 +114,51 @@ Public IDs are generated using Node.js cryptographic random bytes and stored wit
 
 ## Project Structure
 
-    threads-clone/
-    ├── app/
-    │   ├── (auth)/            # Sign-in, sign-up, and onboarding routes
-    │   ├── (public)/          # Public 2:6:2 layout and guest profile routes
-    │   ├── (root)/            # Authenticated 2:6:2 shell, feed, activity, search, settings, threads, and communities
-    │   ├── api/
-    │   │   ├── uploadthing/   # Image upload endpoints
-    │   │   ├── hashtags/search/ # Authenticated hashtag autocomplete API
-    │   │   └── users/search/  # Authenticated search API
-    │   ├── globals.css
-    │   └── layout.tsx
-    ├── components/
-    │   ├── activity/          # Activity feed client, filter tabs, and inline request actions
-    │   ├── communities/       # Community header, directory, discovery, and dialogs
-    │   ├── forms/             # Account profile, thread/reply composers, and community forms
-    │   ├── profile/           # Edit profile modal, follow button, and follow list modal
-    │   ├── providers/         # ThemeProvider wrapper
-    │   ├── search/            # Search autocomplete and results
-    │   ├── settings/          # Privacy, interaction controls, appearance cards, and section tabs
-    │   ├── shared/            # Topbar, theme toggle, sidebars (including RightSidebarSection), and bottom bar
-    │   ├── threads/           # Thread cards, infinite feed, details, and delete dialog
-    │   └── ui/                # Shared UI primitives
-    ├── constants/             # Shared application constants
-    ├── database/
-    │   ├── actions/           # Pure database operations, activity, settings, pagination, follow, discovery, and search pipelines
-    │   ├── models/            # Mongoose models
-    │   └── index.ts           # MongoDB connection helper
-    ├── hooks/                 # Client state hooks (search, communities, threads)
-    ├── lib/
-    │   ├── actions/           # Server actions
-    │   ├── search/            # Search ranking and query helpers
-    │   ├── utils/             # Shared utilities
-    │   ├── validations/       # Zod validation schemas
-    │   ├── uploadthing.ts     # UploadThing client helpers
-    │   └── utils.ts           # General helpers
-    ├── public/                # Static assets
-    ├── proxy.ts               # Next.js 16 Clerk middleware
-    ├── vitest.config.ts       # Vitest & V8 coverage configuration
-    ├── vitest.setup.ts        # Shared test environment setup
-    ├── AGENTS.md              # Next.js 16 project conventions
-    ├── LICENSE
-    ├── README.md
-    └── package.json
+```text
+threads-clone/
+├── app/
+│   ├── (auth)/            # Sign-in, sign-up, and onboarding routes
+│   ├── (public)/          # Public 2:6:2 layout and guest profile routes
+│   ├── (root)/            # Authenticated 2:6:2 shell, feed, activity, search, settings, threads, and communities
+│   ├── api/
+│   │   ├── uploadthing/   # Image upload endpoints
+│   │   ├── hashtags/search/ # Authenticated hashtag autocomplete API
+│   │   └── users/search/  # Authenticated search API
+│   ├── globals.css
+│   └── layout.tsx
+├── components/
+│   ├── activity/          # Activity feed client, filter tabs, and inline request actions
+│   ├── communities/       # Community header, directory, discovery, and dialogs
+│   ├── forms/             # Account profile, thread/reply composers, and community forms
+│   ├── profile/           # Edit profile modal, follow button, and follow list modal
+│   ├── providers/         # ThemeProvider wrapper
+│   ├── search/            # Search autocomplete and results
+│   ├── settings/          # Privacy, interaction controls, appearance cards, and section tabs
+│   ├── shared/            # Topbar, theme toggle, sidebars (including RightSidebarSection), and bottom bar
+│   ├── threads/           # Thread cards, quote/repost dialogs, infinite feed, details, and delete dialog
+│   └── ui/                # Shared UI primitives
+├── constants/             # Shared application constants
+├── database/
+│   ├── actions/           # Pure database operations, reposts, activity, settings, pagination, follow, discovery, and search pipelines
+│   ├── models/            # Mongoose models (including repost.model.ts)
+│   └── index.ts           # MongoDB connection helper
+├── hooks/                 # Client state hooks (search, communities, threads)
+├── lib/
+│   ├── actions/           # Server actions (including repost.actions.ts)
+│   ├── search/            # Search ranking and query helpers
+│   ├── utils/             # Shared utilities (including thread.utils.ts)
+│   ├── validations/       # Zod validation schemas
+│   ├── uploadthing.ts     # UploadThing client helpers
+│   └── utils.ts           # General helpers
+├── public/                # Static assets
+├── proxy.ts               # Next.js 16 Clerk middleware
+├── vitest.config.ts       # Vitest & V8 coverage configuration
+├── vitest.setup.ts        # Shared test environment setup
+├── AGENTS.md              # Next.js 16 project conventions
+├── LICENSE
+├── README.md
+└── package.json
+```
 
 ## Getting Started
 
@@ -171,15 +180,21 @@ You will also need:
 
 Clone the repository:
 
-git clone https://github.com/tripathirakeshofficial/threads-clone.git
+```bash
+git clone [https://github.com/tripathirakeshofficial/threads-clone.git](https://github.com/tripathirakeshofficial/threads-clone.git)
+```
 
 Navigate into the project:
 
+```bash
 cd threads-clone
+```
 
 Install dependencies:
 
+```bash
 npm install
+```
 
 ### Environment Variables
 
@@ -187,12 +202,14 @@ Create a `.env.local` file in the project root.
 
 Add the following variables:
 
+```env
 MONGODB_URI=your_mongodb_connection_string
 
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=your_clerk_publishable_key
 CLERK_SECRET_KEY=your_clerk_secret_key
 
 UPLOADTHING_TOKEN=your_uploadthing_token
+```
 
 Replace the placeholders with your own credentials.
 
@@ -200,7 +217,9 @@ Replace the placeholders with your own credentials.
 
 ### Run the Development Server
 
+```bash
 npm run dev
+```
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
@@ -218,31 +237,35 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## Testing & Coverage
 
-Automated tests run in `jsdom` with Vitest (`v5`), React Testing Library, and `@vitest/coverage-v8`.
+Automated tests run in `jsdom` (for UI/hooks) and `node` (for models, DB actions, and server actions) with Vitest (`v5`), React Testing Library, and `@vitest/coverage-v8`.
 
+```powershell
+npx tsc --noEmit
 npm test
 npm run test:coverage
+```
 
 **Configured coverage scope (`vitest.config.ts`):** `app/`, `components/` (excluding `components/ui/`), `constants/`, `database/index.ts`, `database/actions/`, `database/models/`, `hooks/`, `lib/`, and `proxy.ts`.
 
 **Latest test run:**
 
-- **Test files:** 117 passed (117)
-- **Tests:** 892 passed (892)
-- **Statements:** 99.23%
-- **Branches:** 95.57%+
-- **Functions:** 99.69%
-- **Lines:** 99.57%
+- **Test files:** 122 passed (122)
+- **Tests:** 930 passed (930)
+- **Statements:** 99.04%
+- **Branches:** 95.48%
+- **Functions:** 99.57%
+- **Lines:** 99.36%
 
 The remaining uncovered lines are defensive/unreachable runtime guards (such as fallback checks behind Zod validation, disabled buttons, or guaranteed map initialization). Coverage reports are generated in `text`, `html`, and `lcov` formats.
 
 ## Database Design
 
-The application uses six primary MongoDB models:
+The application uses seven primary MongoDB models:
 
 - **User:** Stores the application's user profile, Clerk identity reference, account privacy flag (`isPrivate`), interaction control preferences (`allowMentions`, `defaultReplyAudience`, `hideLikeCounts`), and activity read-state tracking (`readActivityIds`, `lastCheckedActivityAt`).
 - **Follow:** Stores user-to-user follow relationships (`follower`, `following`, `status`: `active` | `pending`) with a unique compound index.
-- **Thread:** Stores standalone threads, community threads, replies, reply audience policies, extracted mentions and hashtags arrays (with multikey indexes), and optional UploadThing media metadata (`url`, `key`).
+- **Thread:** Stores standalone threads, community threads, replies, quote references (`quotedThreadId`), reply audience policies, extracted mentions and hashtags arrays (with multikey indexes), and optional UploadThing media metadata (`url`, `key`).
+- **Repost:** Stores user-to-thread repost records (`userId`, `threadId`, timestamps) with a unique compound index and timeline query indexes.
 - **Like:** Stores user-to-thread like relationships.
 - **Community:** Stores community metadata, visibility, rules, banner image, owner reference, and status (member counts are derived from active `CommunityMember` records plus the owner).
 - **CommunityMember:** Stores community memberships, roles (`admin`, `moderator`, `member`), and membership status (`active`, `pending`, `banned`).
@@ -255,6 +278,7 @@ Each thread contains:
 - `publicId`: Public identifier used in thread URLs.
 - `author`: Reference to the author.
 - `parentId`: Reference to the parent thread, or `null` for a standalone thread.
+- `quotedThreadId`: Reference to the quoted top-level thread, or `null`.
 - `communityId`: Reference to the associated community, or `null` for global threads.
 - `text`: Thread content.
 - `mentions`: Verified lowercase usernames referenced in the post.
@@ -279,7 +303,8 @@ The project is being developed incrementally:
 9. Follow system, private accounts, profile editing, settings, dark/light theming, and cursor-based infinite scrolling.
 10. Activity feed, unread notification badges, and inline follow/community request actions.
 11. Tabbed settings navigation and user interaction controls (`allowMentions`, `defaultReplyAudience`, `hideLikeCounts`).
-12. Real-time updates via WebSockets / SSE (planned).
+12. Reposts, quote threads, and the profile Reposts tab.
+13. Real-time updates via WebSockets / SSE (planned).
 
 ## License
 
