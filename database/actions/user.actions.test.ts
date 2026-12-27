@@ -125,6 +125,14 @@ describe("database/actions/user.actions", () => {
   });
 
   describe("updateUserProfile", () => {
+    it("returns null without connecting when updates object is empty", async () => {
+      const result = await updateUserProfile("clerk_123", {});
+
+      expect(result).toBeNull();
+      expect(connectToDatabaseMock).not.toHaveBeenCalled();
+      expect(findOneAndUpdateMock).not.toHaveBeenCalled();
+    });
+
     it("updates profile fields by clerkId and returns the updated document", async () => {
       const updated = { _id: "u1", name: "Updated Name" };
       findOneAndUpdateMock.mockResolvedValue(updated);
@@ -141,6 +149,26 @@ describe("database/actions/user.actions", () => {
           $set: {
             name: "Updated Name",
             bio: "New bio",
+          },
+        },
+        { new: true, runValidators: true },
+      );
+      expect(result).toEqual(updated);
+    });
+
+    it("normalizes username when included in updates", async () => {
+      const updated = { _id: "u1", username: "new_handle" };
+      findOneAndUpdateMock.mockResolvedValue(updated);
+
+      const result = await updateUserProfile("clerk_123", {
+        username: "  New_Handle ",
+      });
+
+      expect(findOneAndUpdateMock).toHaveBeenCalledWith(
+        { clerkId: "clerk_123" },
+        {
+          $set: {
+            username: "new_handle",
           },
         },
         { new: true, runValidators: true },

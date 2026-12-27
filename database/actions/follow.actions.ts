@@ -3,6 +3,7 @@ import "server-only";
 import mongoose from "mongoose";
 
 import connectToDatabase from "@/database";
+import Conversation from "@/database/models/conversation.model";
 import Follow, { type FollowStatus } from "@/database/models/follow.model";
 import User from "@/database/models/user.model";
 
@@ -52,6 +53,41 @@ export async function getFollowState(
     followingCount,
     pendingRequestsCount,
   };
+}
+
+export async function getFollowStatuses(
+  viewerUserId: string | null,
+  targetUserIds: string[],
+): Promise<Record<string, FollowStatus | "none">> {
+  const uniqueTargets = Array.from(
+    new Set(targetUserIds.filter((id) => Boolean(id) && id !== viewerUserId)),
+  );
+
+  if (!viewerUserId || uniqueTargets.length === 0) {
+    return {};
+  }
+
+  await connectToDatabase();
+
+  const edges = await Follow.find({
+    follower: viewerUserId,
+    following: { $in: uniqueTargets },
+  })
+    .select("following status")
+    .lean<
+      Array<{ following: mongoose.Types.ObjectId; status: FollowStatus }>
+    >();
+
+  const statusMap: Record<string, FollowStatus | "none"> = {};
+  for (const id of uniqueTargets) {
+    statusMap[id] = "none";
+  }
+
+  for (const edge of edges) {
+    statusMap[String(edge.following)] = edge.status;
+  }
+
+  return statusMap;
 }
 
 export async function toggleFollow(
@@ -110,6 +146,27 @@ export async function respondToFollowRequest(
       { $set: { status: "active" } },
       { new: true },
     );
+
+    if (updated) {
+      const directKey = [String(ownerUserId), String(requesterUserId)]
+        .sort()
+        .join("_");
+
+      await Conversation.updateOne(
+        {
+          directKey,
+          status: "pending",
+          initiatedBy: new mongoose.Types.ObjectId(requesterUserId),
+        },
+        {
+          $set: {
+            status: "active",
+            acceptedAt: new Date(),
+          },
+        },
+      );
+    }
+
     return { ok: Boolean(updated) };
   }
 

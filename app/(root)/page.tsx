@@ -24,6 +24,7 @@ export default async function Home() {
 
   const { threads, nextCursor, hasMore } = await getPaginatedFeedThreads({
     limit: INITIAL_FEED_LIMIT,
+    excludeAuthorId: user._id,
   });
 
   const feedThreads = await buildThreadCardData(threads, user._id);

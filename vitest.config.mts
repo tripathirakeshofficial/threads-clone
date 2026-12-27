@@ -15,6 +15,8 @@ export default defineConfig({
   resolve: sharedResolve,
   test: {
     globals: true,
+    isolate: true,
+    fileParallelism: true,
     projects: [
       {
         resolve: sharedResolve,
@@ -22,6 +24,7 @@ export default defineConfig({
           name: "node",
           globals: true,
           environment: "node",
+          isolate: true,
           setupFiles: ["./vitest.node.setup.ts"],
           include: [
             "app/api/**/*.{test,spec}.{ts,tsx}",
@@ -41,6 +44,7 @@ export default defineConfig({
           globals: true,
           environment: "jsdom",
           pool: "vmThreads",
+          isolate: true,
           setupFiles: ["./vitest.setup.ts"],
           include: [
             "app/**/!(api)/**/*.{test,spec}.{ts,tsx}",

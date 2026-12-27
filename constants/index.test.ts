@@ -21,9 +21,19 @@ describe("constants/index", () => {
         label: "Activity",
       },
       {
+        imgURL: "",
+        route: "/conversations",
+        label: "Conversations",
+      },
+      {
         imgURL: "/assets/community.svg",
         route: "/communities",
         label: "Communities",
+      },
+      {
+        imgURL: "/assets/bookmark.svg",
+        route: "/saved",
+        label: "Saved",
       },
       {
         imgURL: "/assets/user.svg",

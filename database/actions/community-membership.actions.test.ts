@@ -183,6 +183,26 @@ describe("database/actions/community-membership.actions", () => {
       );
     });
 
+    it("rethrows non-object or non-11000 errors from CommunityMember.create", async () => {
+      communityLeanMock.mockResolvedValue({
+        _id: communityId,
+        ownerId,
+        visibility: "public",
+      });
+      memberLeanMock.mockResolvedValue(null);
+      memberCreateMock.mockRejectedValueOnce("string-error");
+
+      await expect(joinCommunity(communityId, userId)).rejects.toBe(
+        "string-error",
+      );
+
+      memberCreateMock.mockRejectedValueOnce({ code: 12345 });
+
+      await expect(joinCommunity(communityId, userId)).rejects.toEqual({
+        code: 12345,
+      });
+    });
+
     it("rethrows unexpected create errors", async () => {
       communityLeanMock.mockResolvedValue({
         _id: communityId,
@@ -287,6 +307,12 @@ describe("database/actions/community-membership.actions", () => {
 
     it("returns 1 when there are no additional active members", async () => {
       memberAggregateMock.mockResolvedValue([]);
+
+      expect(await getCommunityMemberCount(communityId)).toBe(1);
+    });
+
+    it("returns 1 when aggregation total is 0", async () => {
+      memberAggregateMock.mockResolvedValue([{ total: 0 }]);
 
       expect(await getCommunityMemberCount(communityId)).toBe(1);
     });

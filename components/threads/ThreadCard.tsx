@@ -1,10 +1,25 @@
 "use client";
 
-import { Heart, MessageCircle, Quote, Repeat2 } from "lucide-react";
+import {
+  Bookmark,
+  Clock,
+  Heart,
+  Lock,
+  MessageCircle,
+  Plus,
+  Quote,
+  Repeat2,
+  Send,
+  User,
+  UserCheck,
+  UserPlus,
+} from "lucide-react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
 
 import QuotedThreadCard, {
   type QuotedThreadCardData,
@@ -16,7 +31,10 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import type { FollowStatus } from "@/database/models/follow.model";
 import { useThreadActions } from "@/hooks/useThreadActions";
+import { toggleFollowAction } from "@/lib/actions/follow.actions";
+import { startDirectConversationAction } from "@/lib/actions/message.actions";
 import { formatRelativeTime } from "@/lib/utils";
 
 // Lazy-load modals so Radix dialogs aren't bundled on every feed card
@@ -38,6 +56,7 @@ export interface ThreadCardMedia {
 export interface ThreadCardCommunity {
   publicId: string;
   name: string;
+  visibility?: "public" | "private";
 }
 
 export interface ThreadCardLatestReply {
@@ -69,13 +88,16 @@ interface ThreadCardProps {
   currentUserId: string;
   canDelete?: boolean;
   community?: ThreadCardCommunity | null;
+  showCommunityTag?: boolean;
   likeCount: number;
   isLiked: boolean;
   repostCount?: number;
   quoteCount?: number;
   isReposted?: boolean;
+  isBookmarked?: boolean;
   canRepostOrQuote?: boolean;
   hideCounts?: boolean;
+  followStatus?: FollowStatus | "none";
   replyCount?: number;
   latestReply?: ThreadCardLatestReply | null;
   quotedThread?: QuotedThreadCardData | null;
@@ -100,13 +122,16 @@ const ThreadCard = ({
   currentUserId,
   canDelete = false,
   community = null,
+  showCommunityTag = true,
   likeCount: initialLikeCount,
   isLiked: initialIsLiked,
   repostCount: initialRepostCount = 0,
   quoteCount = 0,
   isReposted: initialIsReposted = false,
+  isBookmarked: initialIsBookmarked = false,
   canRepostOrQuote = !isReply,
   hideCounts = false,
+  followStatus: initialFollowStatus = "active",
   replyCount = 0,
   latestReply = null,
   quotedThread = null,
@@ -114,14 +139,23 @@ const ThreadCard = ({
   onReplyClick,
   author,
 }: ThreadCardProps) => {
+  const router = useRouter();
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isRepostMenuOpen, setIsRepostMenuOpen] = useState(false);
   const [isQuoteDialogOpen, setIsQuoteDialogOpen] = useState(false);
+  const [isAvatarMenuOpen, setIsAvatarMenuOpen] = useState(false);
+  const [followStatus, setFollowStatus] = useState<FollowStatus | "none">(
+    initialFollowStatus,
+  );
+  const [isFollowPending, startFollowTransition] = useTransition();
+  const [isMessagePending, startMessageTransition] = useTransition();
 
   const avatar = author.image || "/assets/profile.svg";
   const isOwner = Boolean(currentUserId) && authorId === currentUserId;
   const showDelete = isOwner || canDelete;
   const isGuest = !currentUserId;
+  const showFollowBadge = !isGuest && !isOwner && followStatus === "none";
+  const showMessageButton = !isGuest && !isOwner && Boolean(authorId);
   const profileUrl = `/@${author.username}`;
   const threadUrl = `${profileUrl}/thread/${publicId}`;
 
@@ -137,11 +171,14 @@ const ThreadCard = ({
     isLiked,
     repostCount,
     isReposted,
+    isBookmarked,
     isDeletePending,
     isLikePending,
     isRepostPending,
+    isBookmarkPending,
     handleLike,
     handleRepost,
+    handleBookmark,
     handleDelete,
   } = useThreadActions({
     id,
@@ -152,8 +189,58 @@ const ThreadCard = ({
     initialIsLiked,
     initialRepostCount,
     initialIsReposted,
+    initialIsBookmarked,
     canRepostOrQuote,
   });
+
+  const handleFollowAction = () => {
+    if (isGuest || isOwner || isFollowPending) return;
+
+    const previousStatus = followStatus;
+    setFollowStatus("active");
+    setIsAvatarMenuOpen(false);
+
+    startFollowTransition(async () => {
+      try {
+        const result = await toggleFollowAction(authorId);
+        if (!result || !result.success) {
+          setFollowStatus(previousStatus);
+          toast.error(result?.message || "Unable to update follow status.");
+          return;
+        }
+
+        const nextStatus: FollowStatus | "none" = result.status ?? "active";
+        setFollowStatus(nextStatus);
+        toast.success(
+          nextStatus === "pending"
+            ? `Follow request sent to @${author.username}`
+            : `Following @${author.username}`,
+        );
+        router.refresh();
+      } catch {
+        setFollowStatus(previousStatus);
+        toast.error("Unable to update follow status.");
+      }
+    });
+  };
+
+  const handleOpenConversation = () => {
+    if (!showMessageButton || isMessagePending) return;
+
+    startMessageTransition(async () => {
+      try {
+        const result = await startDirectConversationAction(authorId);
+        if (!result.success || !result.conversationId) {
+          toast.error(result.message || "Unable to open conversation.");
+          return;
+        }
+
+        router.push(`/conversations/${result.conversationId}`);
+      } catch {
+        toast.error("Unable to open conversation.");
+      }
+    });
+  };
 
   const openDeleteDialog = () => {
     if (isDeletePending) return;
@@ -196,18 +283,88 @@ const ThreadCard = ({
     </div>
   ) : null;
 
+  const renderFollowIconAndLabel = () => {
+    if (followStatus === "pending") {
+      return (
+        <>
+          <Clock className="size-4" aria-hidden="true" />
+          <span>Requested</span>
+        </>
+      );
+    }
+
+    if (followStatus === "active") {
+      return (
+        <>
+          <UserCheck className="size-4 text-emerald-400" aria-hidden="true" />
+          <span>Following</span>
+        </>
+      );
+    }
+
+    return (
+      <>
+        <UserPlus className="size-4" aria-hidden="true" />
+        <span>Follow</span>
+      </>
+    );
+  };
+
   return (
     <>
       <article id={id} className="thread-card">
-        <Link href={profileUrl} aria-label={`${author.name}'s profile`}>
-          <Image
-            src={avatar}
-            alt={`${author.name}'s profile picture`}
-            width={40}
-            height={40}
-            className="thread-card_avatar"
-          />
-        </Link>
+        <div className="relative size-10 shrink-0 self-start">
+          <Link href={profileUrl} aria-label={`${author.name}'s profile`}>
+            <Image
+              src={avatar}
+              alt={`${author.name}'s profile picture`}
+              width={40}
+              height={40}
+              className="thread-card_avatar"
+            />
+          </Link>
+
+          {showFollowBadge && (
+            <Popover open={isAvatarMenuOpen} onOpenChange={setIsAvatarMenuOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                  }}
+                  aria-label={`Follow or view ${author.name}'s profile`}
+                  className="absolute -bottom-0.5 -right-0.5 z-10 flex size-5 items-center justify-center rounded-full border-2 border-dark-1 bg-light-1 text-dark-1 shadow-sm transition-transform hover:scale-105"
+                >
+                  <Plus className="size-3 stroke-[2.5]" aria-hidden="true" />
+                </button>
+              </PopoverTrigger>
+
+              <PopoverContent
+                align="start"
+                sideOffset={6}
+                className="w-44 border-dark-4 bg-dark-2 p-1.5 text-light-1"
+              >
+                <button
+                  type="button"
+                  disabled={isFollowPending}
+                  onClick={handleFollowAction}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-small-medium transition-colors hover:bg-dark-3 disabled:opacity-50"
+                >
+                  {renderFollowIconAndLabel()}
+                </button>
+
+                <Link
+                  href={profileUrl}
+                  onClick={() => setIsAvatarMenuOpen(false)}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-small-medium transition-colors hover:bg-dark-3"
+                >
+                  <User className="size-4" aria-hidden="true" />
+                  <span>Visit profile</span>
+                </Link>
+              </PopoverContent>
+            </Popover>
+          )}
+        </div>
 
         <div className="thread-card_content">
           {repostedBy && (
@@ -222,34 +379,45 @@ const ThreadCard = ({
             </div>
           )}
 
-          <div className="thread-card_header">
+          <div className="thread-card_header flex-nowrap items-center gap-1.5">
             <Link
               href={profileUrl}
-              className="text-small-semibold text-light-1"
+              className="shrink-0 text-small-semibold text-light-1"
             >
               {author.name}
             </Link>
 
-            <span className="text-small-regular text-gray-500">
+            <span className="shrink-0 text-small-regular text-gray-500">
               @{author.username}
             </span>
 
-            <span className="text-small-regular text-gray-500">·</span>
+            <span className="shrink-0 text-small-regular text-gray-500">·</span>
 
             <time
               dateTime={isoDate}
-              className="text-small-regular text-gray-500"
+              className="shrink-0 text-small-regular text-gray-500"
               suppressHydrationWarning
             >
               {formatRelativeTime(createdAt)}
             </time>
 
-            {community && (
+            {showCommunityTag && community && (
               <Link
                 href={`/communities/${community.publicId}`}
-                className="rounded-full bg-dark-3 px-2 py-0.5 text-xs text-light-2 transition hover:bg-dark-4"
+                className="inline-flex max-w-[140px] shrink-0 items-center gap-1 rounded-full border border-light-4/25 bg-dark-4/90 px-2.5 py-0.5 text-xs font-medium text-light-1 shadow-xs transition hover:border-light-4/45 hover:bg-dark-4"
+                title={
+                  community.visibility === "private"
+                    ? `${community.name} (Private community)`
+                    : community.name
+                }
               >
-                {community.name}
+                <span className="truncate">{community.name}</span>
+                {community.visibility === "private" && (
+                  <Lock
+                    className="size-3 shrink-0 text-light-3"
+                    aria-label="Private community"
+                  />
+                )}
               </Link>
             )}
 
@@ -259,7 +427,7 @@ const ThreadCard = ({
                 variant="ghost"
                 onClick={openDeleteDialog}
                 disabled={isDeletePending}
-                className="ml-auto h-auto px-2 py-1 text-small-regular text-red-500 hover:bg-transparent hover:text-red-400"
+                className="ml-auto h-auto shrink-0 px-2 py-1 text-small-regular text-red-500 hover:bg-transparent hover:text-red-400"
               >
                 Delete
               </Button>
@@ -271,7 +439,7 @@ const ThreadCard = ({
               <ThreadText
                 text={text}
                 mentions={mentions}
-                threadHref={isReply ? threadUrl : threadUrl}
+                threadHref={threadUrl}
               />
             </p>
           )}
@@ -412,6 +580,48 @@ const ThreadCard = ({
                 </PopoverContent>
               </Popover>
             )}
+
+            {showMessageButton && (
+              <button
+                type="button"
+                onClick={handleOpenConversation}
+                disabled={isMessagePending}
+                aria-label={`Message @${author.username}`}
+                className="inline-flex h-5 items-center leading-none text-gray-500 transition-colors hover:text-light-1 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Send
+                  strokeWidth={1.75}
+                  className="size-4 shrink-0"
+                  aria-hidden="true"
+                />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleBookmark}
+              disabled={isGuest}
+              aria-disabled={isBookmarkPending}
+              aria-label={
+                isGuest
+                  ? "Sign in to bookmark this thread"
+                  : isBookmarked
+                    ? "Remove bookmark"
+                    : "Bookmark thread"
+              }
+              aria-pressed={isBookmarked}
+              className={`inline-flex h-5 items-center leading-none transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                isBookmarked
+                  ? "text-amber-400 hover:text-amber-300"
+                  : "text-gray-500 hover:text-light-1"
+              }`}
+            >
+              <Bookmark
+                strokeWidth={1.75}
+                className={`size-4 shrink-0 ${isBookmarked ? "fill-current" : ""}`}
+                aria-hidden="true"
+              />
+            </button>
           </div>
 
           {!isReply && latestReply && (

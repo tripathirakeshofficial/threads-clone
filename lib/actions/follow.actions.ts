@@ -118,6 +118,7 @@ export async function respondToFollowRequestAction(
     revalidatePath("/");
     revalidatePath("/[username]", "page");
     revalidatePath("/settings");
+    revalidatePath("/conversations");
 
     return {
       success: true,

@@ -57,6 +57,12 @@ vi.mock("@/constants", () => ({
     { imgURL: "/assets/search.svg", route: "/search", label: "Search" },
     { imgURL: "/assets/activity.svg", route: "/activity", label: "Activity" },
     {
+      imgURL: "/assets/conversations.svg",
+      route: "/conversations",
+      label: "Messages",
+    },
+    { imgURL: "/assets/saved.svg", route: "/saved", label: "Saved" },
+    {
       imgURL: "/assets/create.svg",
       route: "/create-thread",
       label: "Create Thread",
@@ -78,11 +84,15 @@ describe("components/shared/LeftSidebar", () => {
 
     const homeLink = screen.getByRole("link", { name: /home/i });
     const searchLink = screen.getByRole("link", { name: /search/i });
+    const savedLink = screen.getByRole("link", { name: /saved/i });
+    const messagesLink = screen.getByRole("link", { name: /messages/i });
     const createLink = screen.getByRole("link", { name: /create thread/i });
     const profileLink = screen.getByRole("link", { name: /profile/i });
 
     expect(homeLink).toHaveAttribute("href", "/");
     expect(searchLink).toHaveAttribute("href", "/search");
+    expect(savedLink).toHaveAttribute("href", "/saved");
+    expect(messagesLink).toHaveAttribute("href", "/conversations");
     expect(createLink).toHaveAttribute("href", "/create-thread");
     expect(profileLink).toHaveAttribute("href", "/@alice");
 
@@ -120,6 +130,50 @@ describe("components/shared/LeftSidebar", () => {
     const profileLink = screen.getByRole("link", { name: /profile/i });
     expect(profileLink).toHaveAttribute("aria-current", "page");
     expect(profileLink).toHaveClass("bg-primary-500");
+  });
+
+  it("marks Settings active on /settings and nested /settings/* routes", () => {
+    usePathnameMock.mockReturnValue("/settings/privacy");
+
+    render(<LeftSidebar profileUrl="/@alice" />);
+
+    const settingsLink = screen.getByRole("link", { name: /settings/i });
+    expect(settingsLink).toHaveAttribute("aria-current", "page");
+    expect(settingsLink).toHaveClass("bg-primary-500");
+  });
+
+  it("renders unread messages badge with 99+ clamp and active styling for activity & conversations", () => {
+    usePathnameMock.mockReturnValue("/activity");
+
+    const { rerender } = render(
+      <LeftSidebar
+        profileUrl="/@alice"
+        unreadActivityCount={4}
+        unreadMessagesCount={150}
+      />,
+    );
+
+    expect(screen.getByLabelText("4 unread activities")).toHaveClass(
+      "bg-white",
+      "text-primary-500",
+    );
+    expect(screen.getByLabelText("150 unread conversations")).toHaveTextContent(
+      "99+",
+    );
+
+    usePathnameMock.mockReturnValue("/conversations");
+    rerender(
+      <LeftSidebar
+        profileUrl="/@alice"
+        unreadActivityCount={0}
+        unreadMessagesCount={2}
+      />,
+    );
+
+    expect(screen.getByLabelText("2 unread conversations")).toHaveClass(
+      "bg-white",
+      "text-primary-500",
+    );
   });
 
   it("renders unread activity badge, clamps at 99+, and syncs via threads:activity-read", () => {

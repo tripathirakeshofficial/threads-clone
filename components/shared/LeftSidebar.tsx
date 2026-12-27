@@ -1,6 +1,7 @@
 "use client";
 
 import { SignOutButton } from "@clerk/nextjs";
+import { Bookmark, Send } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -18,11 +19,13 @@ interface ActivityReadEventDetail {
 interface LeftSidebarProps {
   profileUrl: string;
   unreadActivityCount?: number;
+  unreadMessagesCount?: number;
 }
 
 const LeftSidebar = ({
   profileUrl,
   unreadActivityCount = 0,
+  unreadMessagesCount = 0,
 }: LeftSidebarProps) => {
   const pathname = usePathname();
   const [badgeCount, setBadgeCount] = useState(unreadActivityCount);
@@ -54,13 +57,17 @@ const LeftSidebar = ({
   const isSettingsActive =
     pathname === "/settings" || pathname.startsWith("/settings/");
   const badgeLabel = badgeCount > 99 ? "99+" : String(badgeCount);
+  const messagesBadgeLabel =
+    unreadMessagesCount > 99 ? "99+" : String(unreadMessagesCount);
 
   return (
     <section className="custom-scrollbar leftsidebar">
-      <div className="flex w-full flex-1 flex-col gap-3.5 px-4">
+      <div className="flex w-full flex-1 flex-col gap-6 px-4">
         {sidebarLinks.map((link) => {
           const isProfileLink = link.label === "Profile";
           const isActivityLink = link.route === "/activity";
+          const isConversationsLink = link.route === "/conversations";
+          const isSavedLink = link.route === "/saved";
           const href = isProfileLink ? profileUrl : link.route;
 
           const isActive = isProfileLink
@@ -74,25 +81,47 @@ const LeftSidebar = ({
             <Link
               href={href}
               key={link.label}
-              className={`leftsidebar_link ${
+              className={`leftsidebar_link items-center gap-3 py-3 ${
                 isActive ? "bg-primary-500 text-white" : "hover:bg-dark-3"
               }`}
               aria-current={isActive ? "page" : undefined}
             >
-              <Image
-                src={link.imgURL}
-                alt={link.label}
-                width={20}
-                height={20}
-                className={isActive ? "" : "invert dark:invert-0"}
-              />
-              <p
-                className={`text-small-medium max-lg:hidden ${
+              <span className="flex size-5 shrink-0 items-center justify-center">
+                {isSavedLink ? (
+                  <Bookmark
+                    className={`size-5 ${
+                      isActive ? "text-white" : "text-light-1"
+                    }`}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                ) : isConversationsLink ? (
+                  <Send
+                    className={`size-5 ${
+                      isActive ? "text-white" : "text-light-1"
+                    }`}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Image
+                    src={link.imgURL}
+                    alt=""
+                    width={20}
+                    height={20}
+                    className={`size-5 object-contain ${
+                      isActive ? "" : "invert dark:invert-0"
+                    }`}
+                  />
+                )}
+              </span>
+              <span
+                className={`text-small-medium leading-5 max-lg:hidden ${
                   isActive ? "text-white" : "text-light-1"
                 }`}
               >
                 {link.label}
-              </p>
+              </span>
               {isActivityLink && badgeCount > 0 && (
                 <span
                   aria-label={`${badgeCount} unread activities`}
@@ -105,28 +134,44 @@ const LeftSidebar = ({
                   {badgeLabel}
                 </span>
               )}
+              {isConversationsLink && unreadMessagesCount > 0 && (
+                <span
+                  aria-label={`${unreadMessagesCount} unread conversations`}
+                  className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[11px] font-semibold leading-none tabular-nums max-lg:hidden ${
+                    isActive
+                      ? "bg-white text-primary-500"
+                      : "bg-primary-500 text-white"
+                  }`}
+                >
+                  {messagesBadgeLabel}
+                </span>
+              )}
             </Link>
           );
         })}
       </div>
 
-      <div className="mt-auto flex flex-col gap-2.5 px-4 pt-4">
+      <div className="mt-auto flex flex-col gap-4 px-4 pt-6">
         <Link
           href="/settings"
-          className={`leftsidebar_link ${
+          className={`leftsidebar_link items-center gap-3 py-3 ${
             isSettingsActive ? "bg-primary-500 text-white" : "hover:bg-dark-3"
           }`}
           aria-current={isSettingsActive ? "page" : undefined}
         >
-          <Image
-            src="/assets/settings.svg"
-            alt=""
-            width={20}
-            height={20}
-            className={isSettingsActive ? "" : "invert dark:invert-0"}
-          />
+          <span className="flex size-5 shrink-0 items-center justify-center">
+            <Image
+              src="/assets/settings.svg"
+              alt=""
+              width={20}
+              height={20}
+              className={`size-5 object-contain ${
+                isSettingsActive ? "" : "invert dark:invert-0"
+              }`}
+            />
+          </span>
           <span
-            className={`text-small-medium max-lg:hidden ${
+            className={`text-small-medium leading-5 max-lg:hidden ${
               isSettingsActive ? "text-white" : "text-light-1"
             }`}
           >
@@ -137,15 +182,17 @@ const LeftSidebar = ({
         <SignOutButton redirectUrl="/sign-in">
           <button
             type="button"
-            className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3.5 py-2.5 text-small-medium text-light-2 hover:bg-dark-3"
+            className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3.5 py-3 text-small-medium leading-5 text-light-2 hover:bg-dark-3"
           >
-            <Image
-              src="/assets/logout.svg"
-              alt=""
-              width={20}
-              height={20}
-              className="invert dark:invert-0"
-            />
+            <span className="flex size-5 shrink-0 items-center justify-center">
+              <Image
+                src="/assets/logout.svg"
+                alt=""
+                width={20}
+                height={20}
+                className="size-5 object-contain invert dark:invert-0"
+              />
+            </span>
             <span className="max-lg:hidden">Logout</span>
           </button>
         </SignOutButton>

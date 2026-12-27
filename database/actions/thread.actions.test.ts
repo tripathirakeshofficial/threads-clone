@@ -13,6 +13,7 @@ const {
   threadCountDocumentsMock,
   threadDeleteManyMock,
   threadAggregateMock,
+  bookmarkDeleteManyMock,
   likeDeleteManyMock,
   repostDeleteManyMock,
   sortMock,
@@ -33,6 +34,7 @@ const {
   threadCountDocumentsMock: vi.fn(),
   threadDeleteManyMock: vi.fn(),
   threadAggregateMock: vi.fn(),
+  bookmarkDeleteManyMock: vi.fn(),
   likeDeleteManyMock: vi.fn(),
   repostDeleteManyMock: vi.fn(),
   sortMock: vi.fn(),
@@ -56,6 +58,12 @@ vi.mock("@/database/models/thread.model", () => ({
     countDocuments: threadCountDocumentsMock,
     deleteMany: threadDeleteManyMock,
     aggregate: threadAggregateMock,
+  },
+}));
+
+vi.mock("@/database/models/bookmark.model", () => ({
+  default: {
+    deleteMany: bookmarkDeleteManyMock,
   },
 }));
 
@@ -117,6 +125,8 @@ describe("database/actions/thread.actions", () => {
       sort: sortMock,
       populate: populateMock,
       select: selectMock,
+      session: sessionMock,
+      lean: leanMock,
     });
     threadFindByIdMock.mockReturnValue({
       populate: populateMock,
@@ -339,7 +349,6 @@ describe("database/actions/thread.actions", () => {
         nextCursor: null,
       });
 
-      // Ignores invalid cursor values
       leanMock.mockResolvedValueOnce([]);
       await getPaginatedFeedThreads({
         cursor: { createdAt: "not-a-date", id: "invalid" },
@@ -519,7 +528,6 @@ describe("database/actions/thread.actions", () => {
       expect(await getThreadAncestors(null)).toEqual([]);
       expect(connectToDatabaseMock).not.toHaveBeenCalled();
 
-      // Multi-level root -> reply chain
       leanMock
         .mockResolvedValueOnce({
           _id: replyId,
@@ -558,7 +566,6 @@ describe("database/actions/thread.actions", () => {
         },
       ]);
 
-      // Missing ancestor node
       leanMock.mockResolvedValueOnce(null);
       const missing = await getThreadAncestors(rootId);
       expect(missing).toEqual([
@@ -572,7 +579,6 @@ describe("database/actions/thread.actions", () => {
         },
       ]);
 
-      // Cycle detection (node points to itself)
       leanMock.mockResolvedValueOnce({
         _id: rootId,
         publicId: "loop_pub",
@@ -741,6 +747,7 @@ describe("database/actions/thread.actions", () => {
       expect(threadFindByIdMock).toHaveBeenCalledWith(rootId);
       expect(selectMock).toHaveBeenCalledWith("_id");
       expect(sessionMock).toHaveBeenCalledWith(mockSession);
+      expect(bookmarkDeleteManyMock).not.toHaveBeenCalled();
       expect(likeDeleteManyMock).not.toHaveBeenCalled();
       expect(repostDeleteManyMock).not.toHaveBeenCalled();
       expect(threadDeleteManyMock).not.toHaveBeenCalled();
@@ -748,11 +755,12 @@ describe("database/actions/thread.actions", () => {
       expect(result).toEqual({ deletedCount: 0, deletedMediaKeys: [] });
     });
 
-    it("deletes a leaf reply and its likes and reposts when it has no descendants", async () => {
+    it("deletes a leaf reply and its bookmarks, likes, and reposts when it has no descendants", async () => {
       leanMock
         .mockResolvedValueOnce({ _id: replyId })
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([{ media: [{ key: "reply-img-1" }] }]);
+      bookmarkDeleteManyMock.mockResolvedValue({ deletedCount: 1 });
       likeDeleteManyMock.mockResolvedValue({ deletedCount: 2 });
       repostDeleteManyMock.mockResolvedValue({ deletedCount: 0 });
       threadDeleteManyMock.mockResolvedValue({ deletedCount: 1 });
@@ -766,6 +774,10 @@ describe("database/actions/thread.actions", () => {
         _id: { $in: [replyId] },
         "media.0": { $exists: true },
       });
+      expect(bookmarkDeleteManyMock).toHaveBeenCalledWith(
+        { threadId: { $in: [replyId] } },
+        { session: mockSession },
+      );
       expect(likeDeleteManyMock).toHaveBeenCalledWith(
         { threadId: { $in: [replyId] } },
         { session: mockSession },
@@ -792,6 +804,7 @@ describe("database/actions/thread.actions", () => {
         .mockResolvedValueOnce([{ _id: nestedReplyId }, { _id: rootId }])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([{ media: [{ key: "k1" }, { key: "k2" }] }]);
+      bookmarkDeleteManyMock.mockResolvedValue({ deletedCount: 3 });
       likeDeleteManyMock.mockResolvedValue({ deletedCount: 5 });
       repostDeleteManyMock.mockResolvedValue({ deletedCount: 2 });
       threadDeleteManyMock.mockResolvedValue({ deletedCount: 3 });
@@ -807,6 +820,10 @@ describe("database/actions/thread.actions", () => {
       expect(threadFindMock).toHaveBeenNthCalledWith(3, {
         parentId: { $in: [nestedReplyId] },
       });
+      expect(bookmarkDeleteManyMock).toHaveBeenCalledWith(
+        { threadId: { $in: [rootId, replyId, nestedReplyId] } },
+        { session: mockSession },
+      );
       expect(likeDeleteManyMock).toHaveBeenCalledWith(
         { threadId: { $in: [rootId, replyId, nestedReplyId] } },
         { session: mockSession },

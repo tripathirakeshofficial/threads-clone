@@ -251,23 +251,37 @@
 }
 
 @utility custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
+
   &::-webkit-scrollbar {
-    width: 3px;
-    height: 3px;
-    border-radius: 2px;
+    width: 6px;
+    height: 6px;
   }
 
   &::-webkit-scrollbar-track {
-    background: #09090a;
+    background: transparent;
   }
 
   &::-webkit-scrollbar-thumb {
-    background: #5c5c7b;
-    border-radius: 50px;
+    background: rgba(100, 116, 139, 0.35);
+    border-radius: 9999px;
   }
 
   &::-webkit-scrollbar-thumb:hover {
-    background: #7878a3;
+    background: rgba(100, 116, 139, 0.6);
+  }
+}
+
+.dark .custom-scrollbar {
+  scrollbar-color: rgba(120, 120, 163, 0.35) transparent;
+
+  &::-webkit-scrollbar-thumb {
+    background: rgba(120, 120, 163, 0.35);
+  }
+
+  &::-webkit-scrollbar-thumb:hover {
+    background: rgba(120, 120, 163, 0.6);
   }
 }
 

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   connectToDatabaseMock,
+  conversationUpdateOneMock,
   followCountDocumentsMock,
   followFindOneMock,
   followDeleteOneMock,
@@ -14,6 +15,7 @@ const {
   userFindByIdAndUpdateMock,
 } = vi.hoisted(() => ({
   connectToDatabaseMock: vi.fn(),
+  conversationUpdateOneMock: vi.fn(),
   followCountDocumentsMock: vi.fn(),
   followFindOneMock: vi.fn(),
   followDeleteOneMock: vi.fn(),
@@ -29,6 +31,12 @@ vi.mock("server-only", () => ({}));
 
 vi.mock("@/database", () => ({
   default: connectToDatabaseMock,
+}));
+
+vi.mock("@/database/models/conversation.model", () => ({
+  default: {
+    updateOne: conversationUpdateOneMock,
+  },
 }));
 
 vi.mock("@/database/models/follow.model", () => ({
@@ -55,6 +63,7 @@ import {
   getFollowersList,
   getFollowingList,
   getFollowState,
+  getFollowStatuses,
   getPendingFollowRequests,
   respondToFollowRequest,
   toggleFollow,
@@ -63,11 +72,13 @@ import {
 
 const USER_A = "507f1f77bcf86cd799439011";
 const USER_B = "507f1f77bcf86cd799439012";
+const USER_C = "507f1f77bcf86cd799439013";
 
 describe("database/actions/follow.actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     connectToDatabaseMock.mockResolvedValue(undefined);
+    conversationUpdateOneMock.mockResolvedValue({ modifiedCount: 0 });
   });
 
   describe("getFollowState", () => {
@@ -122,6 +133,40 @@ describe("database/actions/follow.actions", () => {
         pendingRequestsCount: 2,
       });
       expect(followFindOneMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("getFollowStatuses", () => {
+    it("returns empty map for guests or when no valid targets remain", async () => {
+      expect(await getFollowStatuses(null, [USER_B])).toEqual({});
+      expect(await getFollowStatuses(USER_A, [])).toEqual({});
+      expect(await getFollowStatuses(USER_A, ["", USER_A])).toEqual({});
+      expect(connectToDatabaseMock).not.toHaveBeenCalled();
+    });
+
+    it("deduplicates targets, defaults missing edges to none, and maps active/pending edges", async () => {
+      followFindMock.mockReturnValueOnce({
+        select: vi.fn().mockReturnValueOnce({
+          lean: vi.fn().mockResolvedValueOnce([
+            {
+              following: new mongoose.Types.ObjectId(USER_B),
+              status: "active",
+            },
+          ]),
+        }),
+      });
+
+      const result = await getFollowStatuses(USER_A, [
+        USER_A,
+        USER_B,
+        USER_B,
+        USER_C,
+      ]);
+
+      expect(result).toEqual({
+        [USER_B]: "active",
+        [USER_C]: "none",
+      });
     });
   });
 
@@ -185,7 +230,7 @@ describe("database/actions/follow.actions", () => {
   });
 
   describe("respondToFollowRequest", () => {
-    it("approves a pending request and reports whether it existed", async () => {
+    it("approves a pending request, promotes any pending DM, and reports whether it existed", async () => {
       followFindOneAndUpdateMock
         .mockResolvedValueOnce({ _id: "edge_1" })
         .mockResolvedValueOnce(null);
@@ -193,9 +238,25 @@ describe("database/actions/follow.actions", () => {
       expect(await respondToFollowRequest(USER_A, USER_B, "approve")).toEqual({
         ok: true,
       });
+      expect(conversationUpdateOneMock).toHaveBeenCalledTimes(1);
+      expect(conversationUpdateOneMock).toHaveBeenCalledWith(
+        {
+          directKey: [USER_A, USER_B].sort().join("_"),
+          status: "pending",
+          initiatedBy: new mongoose.Types.ObjectId(USER_B),
+        },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            status: "active",
+            acceptedAt: expect.any(Date),
+          }),
+        }),
+      );
+
       expect(await respondToFollowRequest(USER_A, USER_B, "approve")).toEqual({
         ok: false,
       });
+      expect(conversationUpdateOneMock).toHaveBeenCalledTimes(1);
     });
 
     it("declines a pending request and reports whether it was deleted", async () => {
@@ -209,6 +270,7 @@ describe("database/actions/follow.actions", () => {
       expect(await respondToFollowRequest(USER_A, USER_B, "decline")).toEqual({
         ok: false,
       });
+      expect(conversationUpdateOneMock).not.toHaveBeenCalled();
     });
   });
 

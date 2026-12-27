@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 
 import type { FollowStatus } from "@/database/models/follow.model";
 import { toggleFollowAction } from "@/lib/actions/follow.actions";
@@ -25,6 +25,10 @@ export default function FollowButton({
   const [status, setStatus] = useState<ButtonFollowStatus>(initialStatus);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    setStatus(initialStatus);
+  }, [initialStatus]);
 
   const handleClick = () => {
     if (!isAuthenticated) {
