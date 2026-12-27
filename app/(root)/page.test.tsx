@@ -114,7 +114,10 @@ describe("app/(root)/page", () => {
 
     render(await Home());
 
-    expect(getPaginatedFeedThreadsMock).toHaveBeenCalledWith({ limit: 10 });
+    expect(getPaginatedFeedThreadsMock).toHaveBeenCalledWith({
+      limit: 10,
+      excludeAuthorId: "user_1",
+    });
     expect(buildThreadCardDataMock).toHaveBeenCalledWith([], "user_1");
     expect(
       screen.getByRole("heading", { level: 1, name: "Home" }),
@@ -151,7 +154,10 @@ describe("app/(root)/page", () => {
 
     render(await Home());
 
-    expect(getPaginatedFeedThreadsMock).toHaveBeenCalledWith({ limit: 10 });
+    expect(getPaginatedFeedThreadsMock).toHaveBeenCalledWith({
+      limit: 10,
+      excludeAuthorId: "user_1",
+    });
     expect(buildThreadCardDataMock).toHaveBeenCalledWith(rawThreads, "user_1");
     expect(screen.getAllByTestId("thread-card")).toHaveLength(2);
     expect(infiniteThreadFeedMock.mock.calls[0][0]).toEqual({

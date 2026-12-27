@@ -6,6 +6,7 @@ const {
   redirectMock,
   getUserByClerkIdMock,
   getUnreadActivityCountMock,
+  getUnreadMessagesCountMock,
   topbarMock,
   leftSidebarMock,
   rightSidebarMock,
@@ -15,6 +16,7 @@ const {
   redirectMock: vi.fn(),
   getUserByClerkIdMock: vi.fn(),
   getUnreadActivityCountMock: vi.fn(),
+  getUnreadMessagesCountMock: vi.fn(),
   topbarMock: vi.fn(),
   leftSidebarMock: vi.fn(),
   rightSidebarMock: vi.fn(),
@@ -39,6 +41,10 @@ vi.mock("@/database/actions/activity.actions", () => ({
   getUnreadActivityCount: getUnreadActivityCountMock,
 }));
 
+vi.mock("@/database/actions/message.actions", () => ({
+  getUnreadMessagesCount: getUnreadMessagesCountMock,
+}));
+
 vi.mock("@/components/shared/Topbar", () => ({
   default: topbarMock,
 }));
@@ -61,6 +67,7 @@ describe("app/(root)/layout", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getUnreadActivityCountMock.mockResolvedValue(0);
+    getUnreadMessagesCountMock.mockResolvedValue(0);
     redirectMock.mockImplementation((url: string) => {
       throw new Error(`NEXT_REDIRECT:${url}`);
     });
@@ -88,6 +95,7 @@ describe("app/(root)/layout", () => {
     ).rejects.toThrow("UNAUTHENTICATED");
     expect(getUserByClerkIdMock).not.toHaveBeenCalled();
     expect(getUnreadActivityCountMock).not.toHaveBeenCalled();
+    expect(getUnreadMessagesCountMock).not.toHaveBeenCalled();
   });
 
   it("redirects authenticated users without a database profile to /onboarding", async () => {
@@ -101,13 +109,14 @@ describe("app/(root)/layout", () => {
     expect(redirectMock).toHaveBeenCalledWith("/onboarding");
   });
 
-  it("renders the app shell and passes profileUrl and unreadActivityCount to navigation bars", async () => {
+  it("renders the app shell and passes profileUrl and unread counts to navigation bars", async () => {
     authProtectMock.mockResolvedValueOnce({ userId: "clerk_1" });
     getUserByClerkIdMock.mockResolvedValueOnce({
       _id: "user_1",
       username: "alice_dev",
     });
     getUnreadActivityCountMock.mockResolvedValueOnce(3);
+    getUnreadMessagesCountMock.mockResolvedValueOnce(2);
 
     render(
       await RootGroupLayout({
@@ -116,6 +125,7 @@ describe("app/(root)/layout", () => {
     );
 
     expect(getUnreadActivityCountMock).toHaveBeenCalledWith("user_1");
+    expect(getUnreadMessagesCountMock).toHaveBeenCalledWith("user_1");
     expect(screen.getByTestId("topbar")).toBeInTheDocument();
     expect(screen.getByTestId("right-sidebar")).toBeInTheDocument();
     expect(screen.getByTestId("left-sidebar")).toHaveAttribute(
@@ -130,6 +140,7 @@ describe("app/(root)/layout", () => {
     expect(leftSidebarMock.mock.calls[0][0]).toEqual({
       profileUrl: "/@alice_dev",
       unreadActivityCount: 3,
+      unreadMessagesCount: 2,
     });
     expect(bottombarMock.mock.calls[0][0]).toEqual({
       profileUrl: "/@alice_dev",
@@ -137,7 +148,7 @@ describe("app/(root)/layout", () => {
     });
   });
 
-  it("defaults unreadActivityCount to 0 when user has no _id", async () => {
+  it("defaults unreadActivityCount and unreadMessagesCount to 0 when user has no _id", async () => {
     authProtectMock.mockResolvedValueOnce({ userId: "clerk_1" });
     getUserByClerkIdMock.mockResolvedValueOnce({ username: "alice_dev" });
 
@@ -148,9 +159,11 @@ describe("app/(root)/layout", () => {
     );
 
     expect(getUnreadActivityCountMock).not.toHaveBeenCalled();
+    expect(getUnreadMessagesCountMock).not.toHaveBeenCalled();
     expect(leftSidebarMock.mock.calls[0][0]).toEqual({
       profileUrl: "/@alice_dev",
       unreadActivityCount: 0,
+      unreadMessagesCount: 0,
     });
   });
 });

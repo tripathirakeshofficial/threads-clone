@@ -3,6 +3,8 @@ import "server-only";
 import { Types } from "mongoose";
 
 import connectToDatabase from "@/database";
+import { getBookmarkedThreadIds } from "@/database/actions/bookmark.actions";
+import { getFollowStatuses } from "@/database/actions/follow.actions";
 import {
   getLikeCounts,
   getLikedThreadIds,
@@ -20,6 +22,7 @@ import {
   type ReplySummary,
 } from "@/database/actions/thread.actions";
 import Community from "@/database/models/community.model";
+import type { FollowStatus } from "@/database/models/follow.model";
 import type { IThreadMedia } from "@/database/models/thread.model";
 
 interface ThreadAuthor {
@@ -66,6 +69,12 @@ export interface UnavailableQuotedThread {
 
 export type QuotedThreadData = QuotedThreadPreview | UnavailableQuotedThread;
 
+export interface ThreadCardCommunityData {
+  publicId: string;
+  name: string;
+  visibility: "public" | "private";
+}
+
 export interface ThreadCardData {
   id: string;
   publicId: string;
@@ -76,13 +85,16 @@ export interface ThreadCardData {
   createdAt: Date;
   authorId: string;
   currentUserId: string;
+  community: ThreadCardCommunityData | null;
   likeCount: number;
   isLiked: boolean;
   repostCount: number;
   quoteCount: number;
   isReposted: boolean;
+  isBookmarked: boolean;
   canRepostOrQuote: boolean;
   hideCounts: boolean;
+  followStatus: FollowStatus | "none";
   replyCount: number;
   latestReply: LatestReplyPreview | null;
   quotedThread: QuotedThreadData | null;
@@ -112,6 +124,8 @@ export async function buildThreadCardData(
     return [];
   }
 
+  const currentUserIdString = currentUserId ? String(currentUserId) : "";
+
   const threadIds = validThreads.map(
     (thread) => new Types.ObjectId(String(thread._id)),
   );
@@ -119,6 +133,10 @@ export async function buildThreadCardData(
   const rootThreadIds = validThreads
     .filter((thread) => thread.parentId === null)
     .map((thread) => new Types.ObjectId(String(thread._id)));
+
+  const authorIdStrings = Array.from(
+    new Set(validThreads.map((thread) => String(thread.author._id))),
+  );
 
   const quotedThreadIdStrings = Array.from(
     new Set(
@@ -134,20 +152,25 @@ export async function buildThreadCardData(
     (id) => new Types.ObjectId(id),
   );
 
-  // Guests can see counts (unless author hides them) but cannot have personal like/repost records.
+  // Guests can see counts (unless author hides them) but cannot have personal like/repost/bookmark/follow records.
   const [
     likeCounts,
     likedThreadIds,
+    bookmarkedThreadIds,
     replySummaries,
     repostCounts,
     quoteCounts,
     repostedThreadIds,
     quotedThreads,
     viewerControls,
+    followStatuses,
   ] = await Promise.all([
     getLikeCounts(threadIds),
     currentUserId
       ? getLikedThreadIds(currentUserId, threadIds)
+      : Promise.resolve([]),
+    currentUserId
+      ? getBookmarkedThreadIds(currentUserId, threadIds)
       : Promise.resolve([]),
     threadIds.length > 0
       ? getReplySummaries(threadIds)
@@ -167,9 +190,12 @@ export async function buildThreadCardData(
     currentUserId
       ? getUserInteractionControls(currentUserId)
       : Promise.resolve(null),
+    currentUserId
+      ? getFollowStatuses(currentUserIdString, authorIdStrings)
+      : Promise.resolve<Record<string, FollowStatus | "none">>({}),
   ]);
 
-  // Identify private or inactive communities referenced by either main or quoted threads.
+  // Batch-fetch community metadata (for tag pills & private/inactive checks) in one query.
   const communityIdStrings = Array.from(
     new Set(
       [...validThreads, ...quotedThreads]
@@ -180,39 +206,65 @@ export async function buildThreadCardData(
     ),
   );
 
-  let privateCommunityIdSet = new Set<string>();
+  const communityMap = new Map<string, ThreadCardCommunityData>();
+  const privateCommunityIdSet = new Set<string>();
 
   if (communityIdStrings.length > 0) {
     await connectToDatabase();
 
-    const restrictedCommunities = await Community.find({
+    const communities = await Community.find({
       _id: { $in: communityIdStrings.map((id) => new Types.ObjectId(id)) },
-      $or: [{ visibility: "private" }, { status: { $ne: "active" } }],
     })
-      .select("_id")
-      .lean<Array<{ _id: Types.ObjectId }>>();
+      .select("_id publicId name visibility status")
+      .lean<
+        Array<{
+          _id: Types.ObjectId;
+          publicId: string;
+          name: string;
+          visibility: "public" | "private";
+          status?: string;
+        }>
+      >();
 
-    privateCommunityIdSet = new Set(
-      restrictedCommunities.map((community) => String(community._id)),
-    );
+    for (const community of communities) {
+      const idStr = String(community._id);
+      communityMap.set(idStr, {
+        publicId: community.publicId,
+        name: community.name,
+        visibility: community.visibility,
+      });
+
+      if (
+        community.visibility === "private" ||
+        (community.status && community.status !== "active")
+      ) {
+        privateCommunityIdSet.add(idStr);
+      }
+    }
   }
 
   const likedThreadIdSet = new Set(likedThreadIds);
+  const bookmarkedThreadIdSet = new Set(bookmarkedThreadIds);
   const repostedThreadIdSet = new Set(repostedThreadIds);
   const quotedThreadMap = new Map(
     quotedThreads.map((thread) => [String(thread._id), thread]),
   );
 
-  const currentUserIdString = currentUserId ? String(currentUserId) : "";
   const viewerHidesCounts = Boolean(viewerControls?.hideCounts);
 
   return validThreads.map((thread) => {
     const id = String(thread._id);
+    const authorId = String(thread.author._id);
     const isReply = thread.parentId !== null;
     const replySummary = replySummaries[id];
+    const communityIdStr = thread.communityId
+      ? String(thread.communityId)
+      : null;
+    const community = communityIdStr
+      ? (communityMap.get(communityIdStr) ?? null)
+      : null;
     const isInRestrictedCommunity = Boolean(
-      thread.communityId &&
-      privateCommunityIdSet.has(String(thread.communityId)),
+      communityIdStr && privateCommunityIdSet.has(communityIdStr),
     );
 
     let quotedThread: QuotedThreadData | null = null;
@@ -269,16 +321,19 @@ export async function buildThreadCardData(
       })),
       mentions: thread.mentions ?? [],
       createdAt: thread.createdAt,
-      authorId: String(thread.author._id),
+      authorId,
       currentUserId: currentUserIdString,
+      community,
       likeCount: likeCounts[id] ?? 0,
       isLiked: likedThreadIdSet.has(id),
       repostCount: repostCounts[id] ?? 0,
       quoteCount: quoteCounts[id] ?? 0,
       isReposted: repostedThreadIdSet.has(id),
+      isBookmarked: bookmarkedThreadIdSet.has(id),
       canRepostOrQuote:
         !isReply && !thread.author.isPrivate && !isInRestrictedCommunity,
       hideCounts: viewerHidesCounts || Boolean(thread.author.hideCounts),
+      followStatus: followStatuses[authorId] ?? "none",
       replyCount: replySummary?.replyCount ?? 0,
       latestReply: replySummary?.latestReply ?? null,
       quotedThread,

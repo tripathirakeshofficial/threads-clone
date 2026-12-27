@@ -1,37 +1,46 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
-  useThreadActionsMock,
-  setErrorMessageMock,
+  pushMock,
+  refreshMock,
+  toastErrorMock,
+  toastSuccessMock,
+  startDirectConversationActionMock,
+  toggleFollowActionMock,
   handleLikeMock,
   handleRepostMock,
+  handleBookmarkMock,
   handleDeleteMock,
-  dynamicState,
+  setErrorMessageMock,
+  useThreadActionsMock,
 } = vi.hoisted(() => ({
-  useThreadActionsMock: vi.fn(),
-  setErrorMessageMock: vi.fn(),
+  pushMock: vi.fn(),
+  refreshMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+  toastSuccessMock: vi.fn(),
+  startDirectConversationActionMock: vi.fn(),
+  toggleFollowActionMock: vi.fn(),
   handleLikeMock: vi.fn(),
   handleRepostMock: vi.fn(),
+  handleBookmarkMock: vi.fn(),
   handleDeleteMock: vi.fn(),
-  dynamicState: {
-    loaders: [] as Array<() => Promise<{ default: unknown }>>,
-    options: [] as Array<{ ssr?: boolean } | undefined>,
-  },
+  setErrorMessageMock: vi.fn(),
+  useThreadActionsMock: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: pushMock,
+    replace: vi.fn(),
+    refresh: refreshMock,
+  }),
 }));
 
 vi.mock("next/image", () => ({
-  default: ({
-    src,
-    alt,
-    fill: _fill,
-    ...props
-  }: {
-    src: string;
-    alt: string;
-    fill?: boolean;
-    [key: string]: unknown;
-  }) => <img src={src} alt={alt} {...props} />,
+  default: ({ alt, ...props }: { alt: string; src: string }) => (
+    <img alt={alt} {...props} />
+  ),
 }));
 
 vi.mock("next/link", () => ({
@@ -42,7 +51,6 @@ vi.mock("next/link", () => ({
   }: {
     href: string;
     children: React.ReactNode;
-    [key: string]: unknown;
   }) => (
     <a href={href} {...props}>
       {children}
@@ -50,241 +58,258 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-vi.mock("@/components/threads/DeleteThreadDialog", () => ({
-  default: () => null,
-}));
-
-vi.mock("@/components/threads/QuoteThreadDialog", () => ({
-  default: () => null,
-}));
-
-vi.mock("next/dynamic", () => ({
-  default: (
-    loader: () => Promise<{ default: unknown }>,
-    options?: { ssr?: boolean },
-  ) => {
-    dynamicState.loaders.push(loader);
-    dynamicState.options.push(options);
-
-    const index = dynamicState.loaders.length - 1;
-
-    if (index === 0) {
-      return ({
-        open,
-        isReply,
-        isPending,
-        errorMessage,
-        onCancel,
-        onConfirm,
-      }: {
-        open: boolean;
-        isReply: boolean;
-        isPending: boolean;
-        errorMessage: string;
-        onCancel: () => void;
-        onConfirm: () => void;
-      }) =>
-        open ? (
-          <div data-testid="delete-dialog" data-reply={String(isReply)}>
-            {errorMessage && <span>{errorMessage}</span>}
-            <button type="button" disabled={isPending} onClick={onCancel}>
-              Cancel Delete
-            </button>
-            <button type="button" disabled={isPending} onClick={onConfirm}>
-              Confirm Delete
-            </button>
-          </div>
-        ) : null;
-    }
-
-    return ({
-      open,
-      quotedThread,
-      onOpenChange,
-    }: {
-      open: boolean;
-      quotedThread: { publicId: string };
-      onOpenChange: (open: boolean) => void;
-    }) =>
-      open ? (
-        <div data-testid="quote-dialog" data-quoted={quotedThread.publicId}>
-          <button type="button" onClick={() => onOpenChange(false)}>
-            Close Quote
-          </button>
-        </div>
-      ) : null;
+vi.mock("sonner", () => ({
+  toast: {
+    error: toastErrorMock,
+    success: toastSuccessMock,
   },
+}));
+
+vi.mock("@/lib/actions/message.actions", () => ({
+  startDirectConversationAction: startDirectConversationActionMock,
+}));
+
+vi.mock("@/lib/actions/follow.actions", () => ({
+  toggleFollowAction: toggleFollowActionMock,
 }));
 
 vi.mock("@/hooks/useThreadActions", () => ({
   useThreadActions: useThreadActionsMock,
 }));
 
-vi.mock("@/lib/utils", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/utils")>();
-  return {
-    ...actual,
-    formatRelativeTime: vi.fn(() => "5m"),
-  };
-});
+vi.mock("@/components/threads/ThreadText", () => ({
+  default: ({ text }: { text: string }) => <span>{text}</span>,
+}));
+
+vi.mock("@/components/threads/QuotedThreadCard", () => ({
+  default: () => <div data-testid="quoted-thread-card" />,
+}));
+
+vi.mock("@/components/threads/QuoteThreadDialog", () => ({
+  default: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="quote-thread-dialog" /> : null,
+}));
+
+vi.mock("@/components/threads/DeleteThreadDialog", () => ({
+  default: ({
+    open,
+    onCancel,
+    onConfirm,
+  }: {
+    open: boolean;
+    onCancel: () => void;
+    onConfirm: () => void;
+  }) =>
+    open ? (
+      <div data-testid="delete-thread-dialog">
+        <button type="button" onClick={onCancel}>
+          Cancel delete
+        </button>
+        <button type="button" onClick={onConfirm}>
+          Confirm delete
+        </button>
+      </div>
+    ) : null,
+}));
 
 import ThreadCard from "@/components/threads/ThreadCard";
 
+const baseProps = {
+  id: "thread_1",
+  publicId: "pub_1",
+  isReply: false,
+  text: "Hello from ThreadCard",
+  media: [],
+  mentions: [],
+  createdAt: new Date("2026-12-26T12:00:00.000Z"),
+  authorId: "user_author",
+  currentUserId: "user_viewer",
+  community: null,
+  likeCount: 3,
+  isLiked: false,
+  repostCount: 1,
+  quoteCount: 0,
+  isReposted: false,
+  isBookmarked: false,
+  canRepostOrQuote: true,
+  hideCounts: false,
+  followStatus: "active" as const,
+  replyCount: 0,
+  latestReply: null,
+  quotedThread: null,
+  author: {
+    name: "Alice",
+    username: "alice",
+    image: "",
+  },
+};
+
 describe("components/threads/ThreadCard", () => {
-  const createdAt = "2026-12-20T12:00:00.000Z";
-
-  const baseProps = {
-    id: "thread_1",
-    publicId: "pub_123",
-    isReply: false,
-    text: "Hello Threads!",
-    media: [],
-    createdAt,
-    authorId: "user_author",
-    currentUserId: "user_viewer",
-    likeCount: 3,
-    isLiked: false,
-    author: {
-      name: "Alice",
-      username: "alice",
-      image: "https://img.clerk.com/alice.png",
-    },
-  };
-
-  const defaultHookReturn = {
-    errorMessage: "",
-    setErrorMessage: setErrorMessageMock,
-    likeCount: 3,
-    isLiked: false,
-    repostCount: 1,
-    isReposted: false,
-    isDeletePending: false,
-    isLikePending: false,
-    isRepostPending: false,
-    handleLike: handleLikeMock,
-    handleRepost: handleRepostMock,
-    handleDelete: handleDeleteMock,
-  };
-
   beforeEach(() => {
     vi.clearAllMocks();
-    useThreadActionsMock.mockReturnValue(defaultHookReturn);
+    useThreadActionsMock.mockReturnValue({
+      errorMessage: "",
+      setErrorMessage: setErrorMessageMock,
+      likeCount: 3,
+      isLiked: false,
+      repostCount: 1,
+      isReposted: false,
+      isBookmarked: false,
+      isDeletePending: false,
+      isLikePending: false,
+      isRepostPending: false,
+      isBookmarkPending: false,
+      handleLike: handleLikeMock,
+      handleRepost: handleRepostMock,
+      handleBookmark: handleBookmarkMock,
+      handleDelete: handleDeleteMock,
+    });
   });
 
-  it("configures dialog dynamic imports with ssr disabled", async () => {
-    expect(dynamicState.options).toEqual([{ ssr: false }, { ssr: false }]);
-    expect(dynamicState.loaders).toHaveLength(2);
-
-    const [delMod, quoteMod] = await Promise.all(
-      dynamicState.loaders.map((fn) => fn()),
-    );
-    expect(delMod.default).toBeDefined();
-    expect(quoteMod.default).toBeDefined();
-  });
-
-  it("renders a root thread with profile links, thread link, timestamp, and like button", () => {
+  it("renders author details, thread text, and profile links", () => {
     render(<ThreadCard {...baseProps} />);
 
-    expect(useThreadActionsMock).toHaveBeenCalledWith({
-      id: "thread_1",
-      isReply: false,
-      isGuest: false,
-      threadUrl: "/@alice/thread/pub_123",
-      initialLikeCount: 3,
-      initialIsLiked: false,
-      initialRepostCount: 0,
-      initialIsReposted: false,
-      canRepostOrQuote: true,
+    expect(screen.getByText("Alice")).toBeInTheDocument();
+    expect(screen.getByText("Hello from ThreadCard")).toBeInTheDocument();
+
+    const profileLinks = screen.getAllByRole("link", { name: /alice/i });
+    expect(profileLinks.length).toBeGreaterThanOrEqual(2);
+    for (const link of profileLinks) {
+      expect(link).toHaveAttribute("href", "/@alice");
+    }
+  });
+
+  it("navigates to DM thread when message action succeeds", async () => {
+    startDirectConversationActionMock.mockResolvedValueOnce({
+      success: true,
+      conversationId: "conv_99",
     });
 
-    expect(
-      screen.getByRole("link", { name: "Alice's profile" }),
-    ).toHaveAttribute("href", "/@alice");
-    expect(screen.getByRole("link", { name: "Alice" })).toHaveAttribute(
-      "href",
-      "/@alice",
-    );
-    expect(screen.getByText("@alice")).toBeInTheDocument();
+    render(<ThreadCard {...baseProps} />);
 
-    const timeEl = screen.getByText("5m");
-    expect(timeEl).toHaveAttribute("datetime", createdAt);
+    fireEvent.click(screen.getByRole("button", { name: "Message @alice" }));
 
-    expect(
-      screen.getByRole("link", { name: "Hello Threads!" }),
-    ).toHaveAttribute("href", "/@alice/thread/pub_123");
+    await waitFor(() => {
+      expect(startDirectConversationActionMock).toHaveBeenCalledWith(
+        "user_author",
+      );
+      expect(pushMock).toHaveBeenCalledWith("/conversations/conv_99");
+    });
+  });
 
-    const likeButton = screen.getByRole("button", { name: "Like thread" });
-    expect(likeButton).toBeEnabled();
-    expect(likeButton).toHaveAttribute("aria-pressed", "false");
-    expect(likeButton).toHaveTextContent("3");
+  it("shows an error toast when starting a DM fails or throws", async () => {
+    startDirectConversationActionMock
+      .mockResolvedValueOnce({
+        success: false,
+        message: "Cannot message this user.",
+      })
+      .mockRejectedValueOnce(new Error("network"));
 
-    fireEvent.click(likeButton);
+    render(<ThreadCard {...baseProps} />);
+
+    const dmBtn = screen.getByRole("button", { name: "Message @alice" });
+    fireEvent.click(dmBtn);
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith("Cannot message this user.");
+    });
+
+    fireEvent.click(dmBtn);
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        "Unable to open conversation.",
+      );
+    });
+  });
+
+  it("triggers bookmark and like handlers and reflects active states", () => {
+    useThreadActionsMock.mockReturnValueOnce({
+      errorMessage: "",
+      setErrorMessage: setErrorMessageMock,
+      likeCount: 4,
+      isLiked: true,
+      repostCount: 2,
+      isReposted: true,
+      isBookmarked: true,
+      isDeletePending: false,
+      isLikePending: false,
+      isRepostPending: false,
+      isBookmarkPending: false,
+      handleLike: handleLikeMock,
+      handleRepost: handleRepostMock,
+      handleBookmark: handleBookmarkMock,
+      handleDelete: handleDeleteMock,
+    });
+
+    render(<ThreadCard {...baseProps} isBookmarked />);
+
+    const likeBtn = screen.getByRole("button", { name: "Unlike thread" });
+    expect(likeBtn).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(likeBtn);
     expect(handleLikeMock).toHaveBeenCalledTimes(1);
 
-    expect(
-      screen.queryByRole("button", { name: "Delete" }),
-    ).not.toBeInTheDocument();
+    const bookmarkBtn = screen.getByRole("button", { name: "Remove bookmark" });
+    expect(bookmarkBtn).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(bookmarkBtn);
+    expect(handleBookmarkMock).toHaveBeenCalledTimes(1);
   });
 
-  it("opens repost popover, triggers Repost, and opens/closes QuoteThreadDialog", () => {
-    render(<ThreadCard {...baseProps} quoteCount={2} />);
+  it("hides counts when hideCounts is true and opens repost/quote menu actions", async () => {
+    render(<ThreadCard {...baseProps} hideCounts quoteCount={2} />);
 
-    const repostTrigger = screen.getByRole("button", {
-      name: "Repost or quote thread",
-    });
-    expect(repostTrigger).toHaveTextContent("3");
-
-    fireEvent.click(repostTrigger);
-
-    const repostOption = screen.getByRole("button", { name: "Repost" });
-    fireEvent.click(repostOption);
+    expect(screen.queryByText("3")).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Repost or quote thread" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Repost" }));
     expect(handleRepostMock).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(repostTrigger);
-    const quoteOption = screen.getByRole("button", { name: "Quote" });
-    fireEvent.click(quoteOption);
-
-    expect(screen.getByTestId("quote-dialog")).toHaveAttribute(
-      "data-quoted",
-      "pub_123",
+    fireEvent.click(
+      screen.getByRole("button", { name: "Repost or quote thread" }),
     );
-
-    fireEvent.click(screen.getByRole("button", { name: "Close Quote" }));
-    expect(screen.queryByTestId("quote-dialog")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Quote" }));
+    expect(
+      await screen.findByTestId("quote-thread-dialog"),
+    ).toBeInTheDocument();
   });
 
-  it("renders repostedBy banner, Remove repost option, and private thread disabled state", () => {
-    useThreadActionsMock.mockReturnValue({
-      ...defaultHookReturn,
-      isReposted: true,
+  it("renders errorMessage alert when useThreadActions reports an error", () => {
+    useThreadActionsMock.mockReturnValueOnce({
+      errorMessage: "Something went wrong.",
+      setErrorMessage: setErrorMessageMock,
+      likeCount: 3,
+      isLiked: false,
+      repostCount: 1,
+      isReposted: false,
+      isBookmarked: false,
+      isDeletePending: false,
+      isLikePending: false,
+      isRepostPending: false,
+      isBookmarkPending: false,
+      handleLike: handleLikeMock,
+      handleRepost: handleRepostMock,
+      handleBookmark: handleBookmarkMock,
+      handleDelete: handleDeleteMock,
     });
 
-    const { rerender } = render(
-      <ThreadCard
-        {...baseProps}
-        repostedBy={{
-          name: "Bob",
-          username: "bob",
-          repostedAt: createdAt,
-        }}
-      />,
-    );
+    render(<ThreadCard {...baseProps} />);
+    expect(screen.getByText("Something went wrong.")).toBeInTheDocument();
+  });
 
-    expect(screen.getByRole("link", { name: "Bob reposted" })).toHaveAttribute(
-      "href",
-      "/@bob",
-    );
+  it("handles guest mode by disabling auth-only actions and hiding follow/DM controls", () => {
+    render(<ThreadCard {...baseProps} currentUserId="" followStatus="none" />);
 
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Reposted — open repost or quote options",
-      }),
-    );
     expect(
-      screen.getByRole("button", { name: "Remove repost" }),
-    ).toBeInTheDocument();
-
-    rerender(<ThreadCard {...baseProps} currentUserId="" />);
+      screen.queryByRole("button", { name: /Follow or view/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Message @alice" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Sign in to like this thread" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Sign in to bookmark this thread" }),
+    ).toBeDisabled();
     expect(
       screen.getByRole("button", {
         name: "Sign in to repost or quote this thread",
@@ -292,165 +317,155 @@ describe("components/threads/ThreadCard", () => {
     ).toBeDisabled();
   });
 
-  it("renders reply text linked to its thread, uses fallback avatar, and omits invalid dateTime", () => {
-    render(
+  it("handles follow badge popover for pending and failed follow toggles", async () => {
+    toggleFollowActionMock.mockResolvedValueOnce({
+      success: true,
+      status: "pending",
+    });
+
+    const { unmount } = render(
+      <ThreadCard {...baseProps} followStatus="none" />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Follow or view Alice's profile" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Follow" }));
+
+    await waitFor(() => {
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "Follow request sent to @alice",
+      );
+    });
+    expect(refreshMock).toHaveBeenCalled();
+    unmount();
+
+    // Failed toggle rolls back
+    toggleFollowActionMock.mockResolvedValueOnce({
+      success: false,
+      message: "Blocked",
+    });
+    const second = render(
+      <ThreadCard {...baseProps} id="thread_2" followStatus="none" />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Follow or view Alice's profile" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Follow" }));
+
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith("Blocked");
+    });
+    second.unmount();
+
+    // Thrown toggle rolls back with fallback toast
+    toggleFollowActionMock.mockRejectedValueOnce(new Error("fail"));
+    render(<ThreadCard {...baseProps} id="thread_3" followStatus="none" />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Follow or view Alice's profile" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Follow" }));
+
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        "Unable to update follow status.",
+      );
+    });
+  });
+
+  it("opens and handles DeleteThreadDialog for owners and moderators", async () => {
+    render(<ThreadCard {...baseProps} canDelete />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(setErrorMessageMock).toHaveBeenCalledWith("");
+    expect(
+      await screen.findByTestId("delete-thread-dialog"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+    expect(handleDeleteMock).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel delete" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("delete-thread-dialog"),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("renders media grids, private community tag, repostedBy, quotedThread, and latestReply variants", () => {
+    const replyClickMock = vi.fn();
+
+    const { rerender } = render(
+      <ThreadCard
+        {...baseProps}
+        media={[
+          { url: "https://example.com/1.png", key: "k1" },
+          { url: "https://example.com/2.png", key: "k2" },
+        ]}
+        community={{
+          publicId: "comm_1",
+          name: "React Devs",
+          visibility: "private",
+        }}
+        repostedBy={{
+          name: "Bob",
+          username: "bob",
+          repostedAt: "2026-12-26T12:05:00.000Z",
+        }}
+        quotedThread={{
+          id: "q1",
+          publicId: "qp1",
+          text: "Quoted",
+          media: [],
+          createdAt: "2026-12-26T11:00:00.000Z",
+          isUnavailable: false,
+          author: { name: "Carol", username: "carol", image: "" },
+        }}
+        replyCount={3}
+        latestReply={{
+          id: "r1",
+          text: "",
+          hasMedia: true,
+          author: { name: "Dave", username: "dave", image: "" },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Bob reposted")).toBeInTheDocument();
+    expect(screen.getByText("React Devs")).toBeInTheDocument();
+    expect(screen.getByLabelText("Private community")).toBeInTheDocument();
+    expect(screen.getByTestId("quoted-thread-card")).toBeInTheDocument();
+    expect(screen.getByText("Shared an image")).toBeInTheDocument();
+    expect(screen.getByText("View all 3 replies")).toBeInTheDocument();
+
+    rerender(
       <ThreadCard
         {...baseProps}
         isReply
-        createdAt="invalid-date"
-        author={{ ...baseProps.author, image: "" }}
+        onReplyClick={replyClickMock}
+        media={[{ url: "https://example.com/only.png", key: "" }]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reply to @alice" }));
+    expect(replyClickMock).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ThreadCard
+        {...baseProps}
+        isReply={false}
+        canRepostOrQuote={false}
+        isReposted={false}
       />,
     );
 
     expect(
-      screen.getByRole("link", { name: "Hello Threads!" }),
-    ).toHaveAttribute("href", "/@alice/thread/pub_123");
-    expect(screen.getByAltText("Alice's profile picture")).toHaveAttribute(
-      "src",
-      "/assets/profile.svg",
-    );
-    expect(screen.getByText("5m")).not.toHaveAttribute("datetime");
-  });
-
-  it("renders an image-only root thread with a single attachment", () => {
-    render(
-      <ThreadCard
-        {...baseProps}
-        text=""
-        media={[{ url: "https://abc.ufs.sh/f/one.png", key: "k1" }]}
-      />,
-    );
-
-    const attachment = screen.getByAltText("Thread attachment 1 by Alice");
-    expect(attachment).toHaveAttribute("src", "https://abc.ufs.sh/f/one.png");
-    expect(attachment.closest("a")).toHaveAttribute(
-      "href",
-      "/@alice/thread/pub_123",
-    );
-  });
-
-  it("renders multiple attachments in a grid for root threads and replies", () => {
-    const media = [
-      { url: "https://abc.ufs.sh/f/one.png", key: "k1" },
-      { url: "https://abc.ufs.sh/f/two.png", key: "k2" },
-    ];
-
-    const { rerender } = render(<ThreadCard {...baseProps} media={media} />);
-
-    expect(screen.getByAltText("Thread attachment 1 by Alice")).toHaveAttribute(
-      "src",
-      "https://abc.ufs.sh/f/one.png",
-    );
-    expect(screen.getByAltText("Thread attachment 2 by Alice")).toHaveAttribute(
-      "src",
-      "https://abc.ufs.sh/f/two.png",
-    );
-
-    rerender(<ThreadCard {...baseProps} isReply media={media} />);
-
-    const replyImg = screen.getByAltText("Thread attachment 1 by Alice");
-    expect(replyImg.closest("a")).toHaveAttribute(
-      "href",
-      "/@alice/thread/pub_123",
-    );
-  });
-
-  it("disables the like button with guest label when currentUserId is empty", () => {
-    render(<ThreadCard {...baseProps} currentUserId="" />);
-
-    const likeButton = screen.getByRole("button", {
-      name: "Sign in to like this thread",
-    });
-    expect(likeButton).toBeDisabled();
-  });
-
-  it("shows Unlike label and pressed state when thread is liked", () => {
-    useThreadActionsMock.mockReturnValue({
-      ...defaultHookReturn,
-      likeCount: 4,
-      isLiked: true,
-    });
-
-    render(<ThreadCard {...baseProps} isLiked />);
-
-    const likeButton = screen.getByRole("button", { name: "Unlike thread" });
-    expect(likeButton).toHaveAttribute("aria-pressed", "true");
-    expect(likeButton.querySelector("svg")).toHaveClass("fill-current");
-    expect(likeButton).toHaveTextContent("4");
-  });
-
-  it("renders inline error alert when errorMessage is set and dialog is closed", () => {
-    useThreadActionsMock.mockReturnValue({
-      ...defaultHookReturn,
-      errorMessage: "Failed to update like.",
-    });
-
-    render(<ThreadCard {...baseProps} />);
-
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Failed to update like.",
-    );
-  });
-
-  it("allows the owner to open, cancel, and confirm the delete dialog", () => {
-    handleDeleteMock.mockImplementation((onSuccess: () => void) => onSuccess());
-
-    render(<ThreadCard {...baseProps} currentUserId="user_author" />);
-
-    const deleteButton = screen.getByRole("button", { name: "Delete" });
-    fireEvent.click(deleteButton);
-
-    expect(setErrorMessageMock).toHaveBeenCalledWith("");
-    expect(screen.getByTestId("delete-dialog")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Cancel Delete" }));
-    expect(screen.queryByTestId("delete-dialog")).not.toBeInTheDocument();
-
-    fireEvent.click(deleteButton);
-    fireEvent.click(screen.getByRole("button", { name: "Confirm Delete" }));
-
-    expect(handleDeleteMock).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId("delete-dialog")).not.toBeInTheDocument();
-  });
-
-  it("disables Delete and marks Like aria-disabled while actions are pending", () => {
-    useThreadActionsMock.mockReturnValue({
-      ...defaultHookReturn,
-      isDeletePending: true,
-      isLikePending: true,
-    });
-
-    render(<ThreadCard {...baseProps} currentUserId="user_author" />);
-
-    const likeButton = screen.getByRole("button", { name: "Like thread" });
-    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
-    expect(likeButton).toBeEnabled();
-    expect(likeButton).toHaveAttribute("aria-disabled", "true");
-  });
-
-  it("renders verified @mentions and #hashtags as links while keeping unverified mentions linked only to the thread", () => {
-    render(
-      <ThreadCard
-        {...baseProps}
-        text="Hi @bob and @ghost_user #NextJS"
-        mentions={["bob"]}
-      />,
-    );
-
-    expect(screen.getByRole("link", { name: "@bob" })).toHaveAttribute(
-      "href",
-      "/@bob",
-    );
-    expect(screen.getByRole("link", { name: "#NextJS" })).toHaveAttribute(
-      "href",
-      "/search?q=%23nextjs&tab=threads",
-    );
-    expect(
-      screen.queryByRole("link", { name: "@ghost_user" }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText(/and @ghost_user/)).toHaveAttribute(
-      "href",
-      "/@alice/thread/pub_123",
-    );
+      screen.getByRole("button", {
+        name: "Private threads cannot be reposted or quoted",
+      }),
+    ).toBeDisabled();
   });
 });

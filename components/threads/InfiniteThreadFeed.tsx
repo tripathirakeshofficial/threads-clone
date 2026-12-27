@@ -22,7 +22,7 @@ interface InfiniteThreadFeedProps {
   emptyMessage?: string;
 }
 
-export default function InfiniteThreadFeed({
+const InfiniteThreadFeed = ({
   initialThreads,
   initialNextCursor,
   initialHasMore,
@@ -30,7 +30,7 @@ export default function InfiniteThreadFeed({
   communityId,
   canDelete,
   emptyMessage = "No threads yet. Be the first to post!",
-}: InfiniteThreadFeedProps) {
+}: InfiniteThreadFeedProps) => {
   const [threads, setThreads] = useState<FeedThreadItem[]>(initialThreads);
   const [nextCursor, setNextCursor] = useState<FeedCursor | null>(
     initialNextCursor,
@@ -104,7 +104,12 @@ export default function InfiniteThreadFeed({
   return (
     <div className="mt-1 flex flex-col">
       {threads.map((thread) => (
-        <ThreadCard key={thread.id} {...thread} canDelete={canDelete} />
+        <ThreadCard
+          key={thread.id}
+          {...thread}
+          canDelete={canDelete}
+          showCommunityTag={!communityId}
+        />
       ))}
 
       {hasMore && (
@@ -121,4 +126,6 @@ export default function InfiniteThreadFeed({
       )}
     </div>
   );
-}
+};
+
+export default InfiniteThreadFeed;

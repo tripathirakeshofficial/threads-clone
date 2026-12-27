@@ -7,6 +7,7 @@ import ThreadComposer from "@/components/forms/ThreadComposer";
 import EditProfileModal from "@/components/profile/EditProfileModal";
 import FollowButton from "@/components/profile/FollowButton";
 import FollowListModal from "@/components/profile/FollowListModal";
+import MessageButton from "@/components/profile/MessageButton";
 import ThreadCard from "@/components/threads/ThreadCard";
 import {
   getFollowersList,
@@ -263,12 +264,24 @@ export default async function ProfilePage({
               </Link>
             </div>
           ) : (
-            <FollowButton
-              targetUserId={profileId}
-              initialStatus={followState.status}
-              isAuthenticated={Boolean(viewer)}
-              fullWidth
-            />
+            <div
+              className={`grid gap-2.5 ${
+                viewer ? "grid-cols-2" : "grid-cols-1"
+              }`}
+            >
+              <FollowButton
+                targetUserId={profileId}
+                initialStatus={followState.status}
+                isAuthenticated={Boolean(viewer)}
+                fullWidth
+              />
+              {viewer && (
+                <MessageButton
+                  targetUserId={profileId}
+                  className="h-10 w-full rounded-xl border-dark-4 bg-dark-3 text-small-semibold text-light-1 hover:bg-dark-4"
+                />
+              )}
+            </div>
           )}
         </div>
       </div>

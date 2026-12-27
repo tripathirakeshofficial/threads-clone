@@ -138,6 +138,27 @@ describe("database/actions/community-request.actions", () => {
       expect(memberLimitMock).toHaveBeenLastCalledWith(50);
       expect(clamped).toMatchObject({ page: 1, limit: 50 });
     });
+
+    it("defaults non-finite page independently of limit", async () => {
+      memberLeanMock.mockResolvedValue([]);
+      memberCountDocumentsMock.mockResolvedValue(0);
+
+      const result = await getPendingCommunityRequests(
+        communityId,
+        Number.NaN,
+        5,
+      );
+
+      expect(memberSkipMock).toHaveBeenLastCalledWith(0);
+      expect(memberLimitMock).toHaveBeenLastCalledWith(5);
+      expect(result).toEqual({
+        requests: [],
+        total: 0,
+        page: 1,
+        limit: 5,
+        totalPages: 0,
+      });
+    });
   });
 
   describe("approveCommunityRequest", () => {

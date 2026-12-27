@@ -2,6 +2,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import {
+  bookmarkThread,
+  unbookmarkThread,
+} from "@/lib/actions/bookmark.actions";
 import { likeThread, unlikeThread } from "@/lib/actions/like.actions";
 import { repostThread, unrepostThread } from "@/lib/actions/repost.actions";
 import { deleteThread } from "@/lib/actions/thread.actions";
@@ -15,12 +19,13 @@ interface UseThreadActionsParams {
   initialIsLiked: boolean;
   initialRepostCount?: number;
   initialIsReposted?: boolean;
+  initialIsBookmarked?: boolean;
   canRepostOrQuote?: boolean;
 }
 
 /**
- * Manages optimistic like/unlike and repost/unrepost mutations (with full rollback on failure)
- * and thread/reply deletion with route-aware navigation.
+ * Manages optimistic like/unlike, repost/unrepost, and bookmark/unbookmark
+ * mutations (with full rollback on failure) and thread/reply deletion.
  */
 export const useThreadActions = ({
   id,
@@ -31,6 +36,7 @@ export const useThreadActions = ({
   initialIsLiked,
   initialRepostCount = 0,
   initialIsReposted = false,
+  initialIsBookmarked = false,
   canRepostOrQuote = true,
 }: UseThreadActionsParams) => {
   const router = useRouter();
@@ -41,9 +47,11 @@ export const useThreadActions = ({
   const [isLiked, setIsLiked] = useState(initialIsLiked);
   const [repostCount, setRepostCount] = useState(initialRepostCount);
   const [isReposted, setIsReposted] = useState(initialIsReposted);
+  const [isBookmarked, setIsBookmarked] = useState(initialIsBookmarked);
   const [isDeletePending, startDeleteTransition] = useTransition();
   const [isLikePending, setIsLikePending] = useState(false);
   const [isRepostPending, setIsRepostPending] = useState(false);
+  const [isBookmarkPending, setIsBookmarkPending] = useState(false);
 
   useEffect(() => {
     setLikeCount(initialLikeCount);
@@ -61,6 +69,10 @@ export const useThreadActions = ({
     setIsReposted(initialIsReposted);
   }, [initialIsReposted]);
 
+  useEffect(() => {
+    setIsBookmarked(initialIsBookmarked);
+  }, [initialIsBookmarked]);
+
   const handleLike = () => {
     if (isGuest || isLikePending) return;
 
@@ -70,7 +82,6 @@ export const useThreadActions = ({
     const previousLikeCount = likeCount;
     const nextIsLiked = !previousIsLiked;
 
-    // Optimistically update UI before the server action resolves
     setIsLiked(nextIsLiked);
     setLikeCount(Math.max(0, previousLikeCount + (nextIsLiked ? 1 : -1)));
     setIsLikePending(true);
@@ -110,7 +121,6 @@ export const useThreadActions = ({
     const previousRepostCount = repostCount;
     const nextIsReposted = !previousIsReposted;
 
-    // Optimistically update UI before the server action resolves
     setIsReposted(nextIsReposted);
     setRepostCount(
       Math.max(0, previousRepostCount + (nextIsReposted ? 1 : -1)),
@@ -139,6 +149,44 @@ export const useThreadActions = ({
         setErrorMessage("Unable to update repost. Please try again.");
       } finally {
         setIsRepostPending(false);
+      }
+    })();
+  };
+
+  const handleBookmark = () => {
+    if (isGuest || isBookmarkPending) return;
+
+    setErrorMessage("");
+
+    const previousIsBookmarked = isBookmarked;
+    const nextIsBookmarked = !previousIsBookmarked;
+
+    setIsBookmarked(nextIsBookmarked);
+    setIsBookmarkPending(true);
+
+    void (async () => {
+      try {
+        const action = nextIsBookmarked ? bookmarkThread : unbookmarkThread;
+        const result = await action(id);
+
+        if (!result.success) {
+          setIsBookmarked(previousIsBookmarked);
+          setErrorMessage(
+            result.message ??
+              "Unable to update saved status. Please try again.",
+          );
+          return;
+        }
+
+        toast.success(
+          nextIsBookmarked ? "Saved to bookmarks." : "Removed from saved.",
+        );
+        router.refresh();
+      } catch {
+        setIsBookmarked(previousIsBookmarked);
+        setErrorMessage("Unable to update saved status. Please try again.");
+      } finally {
+        setIsBookmarkPending(false);
       }
     })();
   };
@@ -195,11 +243,14 @@ export const useThreadActions = ({
     isLiked,
     repostCount,
     isReposted,
+    isBookmarked,
     isDeletePending,
     isLikePending,
     isRepostPending,
+    isBookmarkPending,
     handleLike,
     handleRepost,
+    handleBookmark,
     handleDelete,
   };
 };

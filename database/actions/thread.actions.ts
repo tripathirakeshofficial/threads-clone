@@ -4,6 +4,7 @@ import { ClientSession, Types } from "mongoose";
 import { randomBytes } from "node:crypto";
 
 import connectToDatabase from "@/database";
+import Bookmark from "@/database/models/bookmark.model";
 import Like from "@/database/models/like.model";
 import Repost from "@/database/models/repost.model";
 import Thread, { type IThreadMedia } from "@/database/models/thread.model";
@@ -194,6 +195,7 @@ export async function getFeedThreads(): Promise<ThreadRecord[]> {
 export async function getPaginatedFeedThreads(options?: {
   limit?: number;
   cursor?: FeedCursor | null;
+  excludeAuthorId?: Types.ObjectId | null;
 }): Promise<PaginatedFeedResult> {
   await connectToDatabase();
 
@@ -202,6 +204,10 @@ export async function getPaginatedFeedThreads(options?: {
     parentId: null,
     communityId: null,
   };
+
+  if (options?.excludeAuthorId) {
+    filter.author = { $ne: options.excludeAuthorId };
+  }
 
   if (options?.cursor) {
     const cursorDate = new Date(options.cursor.createdAt);
@@ -601,7 +607,7 @@ export async function getReplySummaries(
 }
 
 // Delete a thread or reply and all of its descendant replies.
-// Remove associated likes, reposts, and threads atomically in a MongoDB transaction.
+// Remove associated bookmarks, likes, reposts, and threads atomically in a MongoDB transaction.
 export async function deleteThread(threadId: Types.ObjectId) {
   const mongoose = await connectToDatabase();
   const session = await mongoose.startSession();
@@ -636,6 +642,7 @@ export async function deleteThread(threadId: Types.ObjectId) {
       );
 
       await Promise.all([
+        Bookmark.deleteMany({ threadId: { $in: threadIds } }, { session }),
         Like.deleteMany({ threadId: { $in: threadIds } }, { session }),
         Repost.deleteMany({ threadId: { $in: threadIds } }, { session }),
       ]);

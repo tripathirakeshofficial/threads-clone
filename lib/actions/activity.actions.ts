@@ -142,6 +142,7 @@ export async function respondToActivityFollowRequestAction(
 
   revalidatePath("/activity");
   revalidatePath(`/@${currentUser.username}`);
+  revalidatePath("/conversations");
 
   return result;
 }

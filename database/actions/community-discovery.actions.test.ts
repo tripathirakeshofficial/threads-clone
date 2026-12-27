@@ -175,6 +175,29 @@ describe("database/actions/community-discovery.actions", () => {
       });
     });
 
+    it("breaks memberCount ties by createdAt descending and then _id descending", async () => {
+      const idLow = new Types.ObjectId("000000000000000000000001");
+      const idHigh = new Types.ObjectId("000000000000000000000002");
+      const idNoDate = new Types.ObjectId("000000000000000000000003");
+      const sameDate = new Date("2026-12-01T00:00:00.000Z");
+
+      leanMock.mockResolvedValueOnce([
+        { _id: idLow, name: "Low", createdAt: sameDate },
+        { _id: idHigh, name: "High", createdAt: sameDate },
+        { _id: idNoDate, name: "NoDate" },
+      ]);
+      communityCountDocumentsMock.mockResolvedValueOnce(3);
+      memberAggregateMock.mockResolvedValueOnce([]);
+
+      const result = await getExploreCommunities(1, 10);
+
+      expect(result.communities.map((c) => c.name)).toEqual([
+        "High",
+        "Low",
+        "NoDate",
+      ]);
+    });
+
     it("normalizes invalid pagination values and defaults when omitted", async () => {
       leanMock.mockResolvedValue([]);
       communityCountDocumentsMock.mockResolvedValue(0);

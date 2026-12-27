@@ -17,6 +17,7 @@ describe("components/shared/RightSidebarSection", () => {
     });
     expect(heading).toBeInTheDocument();
     expect(screen.getByText("Community item")).toBeInTheDocument();
+    expect(screen.queryByText("Coming soon")).not.toBeInTheDocument();
   });
 
   it("renders multiple child elements inside the section", () => {
@@ -32,5 +33,28 @@ describe("components/shared/RightSidebarSection", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("#nextjs")).toBeInTheDocument();
     expect(screen.getByText("#typescript")).toBeInTheDocument();
+  });
+
+  it("renders the Coming soon fallback when children are omitted", () => {
+    render(<RightSidebarSection title="Suggested Users" />);
+
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Suggested Users" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Coming soon")).toBeInTheDocument();
+  });
+
+  it("renders the Coming soon fallback when children are null or undefined", () => {
+    const { rerender } = render(
+      <RightSidebarSection title="Empty Section">{null}</RightSidebarSection>,
+    );
+    expect(screen.getByText("Coming soon")).toBeInTheDocument();
+
+    rerender(
+      <RightSidebarSection title="Empty Section">
+        {undefined}
+      </RightSidebarSection>,
+    );
+    expect(screen.getByText("Coming soon")).toBeInTheDocument();
   });
 });

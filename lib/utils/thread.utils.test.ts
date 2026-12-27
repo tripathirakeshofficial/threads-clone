@@ -2,6 +2,7 @@ import { Types } from "mongoose";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  getBookmarkedThreadIdsMock,
   getLikeCountsMock,
   getLikedThreadIdsMock,
   getRepostCountsMock,
@@ -10,10 +11,12 @@ const {
   getQuoteCountsMock,
   getThreadsByIdsMock,
   getUserInteractionControlsMock,
+  getFollowStatusesMock,
   communityFindMock,
   communitySelectMock,
   communityLeanMock,
 } = vi.hoisted(() => ({
+  getBookmarkedThreadIdsMock: vi.fn(),
   getLikeCountsMock: vi.fn(),
   getLikedThreadIdsMock: vi.fn(),
   getRepostCountsMock: vi.fn(),
@@ -22,9 +25,14 @@ const {
   getQuoteCountsMock: vi.fn(),
   getThreadsByIdsMock: vi.fn(),
   getUserInteractionControlsMock: vi.fn(),
+  getFollowStatusesMock: vi.fn(),
   communityFindMock: vi.fn(),
   communitySelectMock: vi.fn(),
   communityLeanMock: vi.fn(),
+}));
+
+vi.mock("@/database/actions/bookmark.actions", () => ({
+  getBookmarkedThreadIds: getBookmarkedThreadIdsMock,
 }));
 
 vi.mock("@/database/actions/like.actions", () => ({
@@ -45,6 +53,10 @@ vi.mock("@/database/actions/settings.actions", () => ({
 vi.mock("@/database/actions/thread.actions", () => ({
   getReplySummaries: getReplySummariesMock,
   getThreadsByIds: getThreadsByIdsMock,
+}));
+
+vi.mock("@/database/actions/follow.actions", () => ({
+  getFollowStatuses: getFollowStatusesMock,
 }));
 
 vi.mock("@/database/models/community.model", () => ({
@@ -70,11 +82,13 @@ describe("lib/utils/thread.utils", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    getBookmarkedThreadIdsMock.mockResolvedValue([]);
     getRepostCountsMock.mockResolvedValue({});
     getRepostedThreadIdsMock.mockResolvedValue([]);
     getReplySummariesMock.mockResolvedValue({});
     getQuoteCountsMock.mockResolvedValue({});
     getThreadsByIdsMock.mockResolvedValue([]);
+    getFollowStatusesMock.mockResolvedValue({});
     getUserInteractionControlsMock.mockResolvedValue({
       allowMentions: "everyone",
       defaultReplyAudience: "everyone",
@@ -106,6 +120,7 @@ describe("lib/utils/thread.utils", () => {
 
     expect(getLikeCountsMock).not.toHaveBeenCalled();
     expect(getLikedThreadIdsMock).not.toHaveBeenCalled();
+    expect(getBookmarkedThreadIdsMock).not.toHaveBeenCalled();
     expect(getRepostCountsMock).not.toHaveBeenCalled();
     expect(getRepostedThreadIdsMock).not.toHaveBeenCalled();
     expect(getReplySummariesMock).not.toHaveBeenCalled();
@@ -197,13 +212,16 @@ describe("lib/utils/thread.utils", () => {
         createdAt,
         authorId: authorId.toString(),
         currentUserId: currentUserId.toString(),
+        community: null,
         likeCount: 5,
         isLiked: true,
         repostCount: 2,
         quoteCount: 1,
         isReposted: true,
+        isBookmarked: false,
         canRepostOrQuote: true,
         hideCounts: false,
+        followStatus: "none",
         replyCount: 2,
         latestReply,
         quotedThread: null,
@@ -223,13 +241,16 @@ describe("lib/utils/thread.utils", () => {
         createdAt,
         authorId: authorId.toString(),
         currentUserId: currentUserId.toString(),
+        community: null,
         likeCount: 0,
         isLiked: false,
         repostCount: 0,
         quoteCount: 0,
         isReposted: false,
+        isBookmarked: false,
         canRepostOrQuote: false,
         hideCounts: false,
+        followStatus: "none",
         replyCount: 0,
         latestReply: null,
         quotedThread: null,
@@ -501,6 +522,7 @@ describe("lib/utils/thread.utils", () => {
 
     expect(getLikeCountsMock).toHaveBeenCalledWith([rootThreadId]);
     expect(getLikedThreadIdsMock).not.toHaveBeenCalled();
+    expect(getBookmarkedThreadIdsMock).not.toHaveBeenCalled();
     expect(getRepostedThreadIdsMock).not.toHaveBeenCalled();
     expect(getUserInteractionControlsMock).not.toHaveBeenCalled();
     expect(getReplySummariesMock).toHaveBeenCalledWith([rootThreadId]);
@@ -511,6 +533,7 @@ describe("lib/utils/thread.utils", () => {
       repostCount: 0,
       quoteCount: 0,
       isReposted: false,
+      isBookmarked: false,
       canRepostOrQuote: true,
       hideCounts: true,
       replyCount: 0,

@@ -7,6 +7,7 @@ import LeftSidebar from "@/components/shared/LeftSidebar";
 import RightSidebar from "@/components/shared/RightSidebar";
 import Topbar from "@/components/shared/Topbar";
 import { getUnreadActivityCount } from "@/database/actions/activity.actions";
+import { getUnreadMessagesCount } from "@/database/actions/message.actions";
 import { getUserByClerkId } from "@/database/actions/user.actions";
 
 const RootGroupLayout = async ({ children }: { children: ReactNode }) => {
@@ -21,9 +22,12 @@ const RootGroupLayout = async ({ children }: { children: ReactNode }) => {
   }
 
   const profileUrl = `/@${existingUser.username}`;
-  const unreadActivityCount = existingUser._id
-    ? await getUnreadActivityCount(existingUser._id)
-    : 0;
+  const [unreadActivityCount, unreadMessagesCount] = existingUser._id
+    ? await Promise.all([
+        getUnreadActivityCount(existingUser._id),
+        getUnreadMessagesCount(existingUser._id),
+      ])
+    : [0, 0];
 
   return (
     <>
@@ -32,6 +36,7 @@ const RootGroupLayout = async ({ children }: { children: ReactNode }) => {
         <LeftSidebar
           profileUrl={profileUrl}
           unreadActivityCount={unreadActivityCount}
+          unreadMessagesCount={unreadMessagesCount}
         />
         <section className="custom-scrollbar main-container md:col-span-6 xl:col-span-1">
           <div className="w-full max-w-4xl">{children}</div>

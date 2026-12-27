@@ -50,7 +50,7 @@ vi.mock("@/components/forms/ProfilePhotoField", () => ({
         onClick={() =>
           onSelectFile(
             new File(["avatar"], "avatar.png", { type: "image/png" }),
-            "blob:preview-avatar",
+            "https://img.clerk.com/preview-avatar.png",
           )
         }
       >
@@ -58,6 +58,9 @@ vi.mock("@/components/forms/ProfilePhotoField", () => ({
       </button>
       <button type="button" onClick={() => onError("File too large.")}>
         Trigger photo error
+      </button>
+      <button type="button" onClick={() => onError("")}>
+        Clear photo error
       </button>
     </div>
   ),
@@ -75,6 +78,9 @@ const baseUser = {
 describe("components/profile/EditProfileModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    startUploadMock.mockReset();
+    checkUsernameAvailabilityMock.mockReset();
+    updateCurrentUserProfileMock.mockReset();
     uploadState.isUploading = false;
   });
 
@@ -115,7 +121,7 @@ describe("components/profile/EditProfileModal", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("validates username format and handles taken, unchanged, and available server responses", async () => {
+  it("validates username format and handles taken, unchanged, reserved, error, and available responses", async () => {
     checkUsernameAvailabilityMock
       .mockResolvedValueOnce({
         available: false,
@@ -126,6 +132,16 @@ describe("components/profile/EditProfileModal", () => {
         available: true,
         status: "unchanged",
         message: "",
+      })
+      .mockResolvedValueOnce({
+        available: false,
+        status: "reserved",
+        message: "This username is reserved.",
+      })
+      .mockResolvedValueOnce({
+        available: false,
+        status: "error",
+        message: "Unable to verify username.",
       })
       .mockResolvedValueOnce({
         available: true,
@@ -168,6 +184,30 @@ describe("components/profile/EditProfileModal", () => {
       { timeout: 1500 },
     );
 
+    // Reserved username
+    fireEvent.change(usernameInput, { target: { value: "admin_user" } });
+    await waitFor(
+      () => {
+        expect(
+          screen.getByText("This username is reserved."),
+        ).toBeInTheDocument();
+      },
+      { timeout: 1500 },
+    );
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+
+    // Error state
+    fireEvent.change(usernameInput, { target: { value: "err_user" } });
+    await waitFor(
+      () => {
+        expect(
+          screen.getByText("Unable to verify username."),
+        ).toBeInTheDocument();
+      },
+      { timeout: 1500 },
+    );
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+
     // Available username
     fireEvent.change(usernameInput, { target: { value: "fresh_user" } });
     await waitFor(
@@ -179,7 +219,7 @@ describe("components/profile/EditProfileModal", () => {
     expect(screen.getByRole("button", { name: "Done" })).toBeEnabled();
   });
 
-  it("updates bio without uploading and handles unexpected thrown errors", async () => {
+  it("updates bio without uploading and handles thrown errors", async () => {
     updateCurrentUserProfileMock
       .mockRejectedValueOnce(new Error("Network error"))
       .mockResolvedValueOnce({
@@ -188,7 +228,16 @@ describe("components/profile/EditProfileModal", () => {
         message: "Profile updated successfully.",
       });
 
-    render(<EditProfileModal user={baseUser} />);
+    render(
+      <EditProfileModal
+        user={{
+          name: "Alice Doe",
+          username: "alice_dev",
+          bio: "",
+          image: "https://img.clerk.com/alice.png",
+        }}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
 
     fireEvent.change(screen.getByLabelText("Bio"), {
@@ -197,6 +246,7 @@ describe("components/profile/EditProfileModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
     await waitFor(() => {
+      expect(updateCurrentUserProfileMock).toHaveBeenCalledTimes(1);
       expect(screen.getByRole("alert")).toHaveTextContent(
         "Something went wrong while updating your profile. Please try again.",
       );
@@ -216,8 +266,7 @@ describe("components/profile/EditProfileModal", () => {
   it("uploads a new photo, redirects via router.replace on username change, and shows Uploading state", async () => {
     startUploadMock
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ ufsUrl: "https://abc.ufs.sh/f/new-avatar" }])
-      .mockResolvedValueOnce([{ ufsUrl: "https://abc.ufs.sh/f/new-avatar" }]);
+      .mockResolvedValue([{ ufsUrl: "https://abc.ufs.sh/f/new-avatar" }]);
 
     checkUsernameAvailabilityMock.mockResolvedValue({
       available: true,
@@ -243,6 +292,7 @@ describe("components/profile/EditProfileModal", () => {
       screen.getByRole("button", { name: "Trigger photo error" }),
     );
     expect(screen.getByRole("alert")).toHaveTextContent("File too large.");
+    fireEvent.click(screen.getByRole("button", { name: "Clear photo error" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Pick photo" }));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
@@ -276,11 +326,18 @@ describe("components/profile/EditProfileModal", () => {
     });
   });
 
-  it("shows Uploading... label when upload is in progress", () => {
+  it("shows Uploading... label and blocks Escape/backdrop close while uploading", () => {
     uploadState.isUploading = true;
     render(<EditProfileModal user={baseUser} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Edit profile" }));
-    expect(screen.getByRole("button", { name: "Uploading..." })).toBeDisabled();
+    const submitBtn = screen.getByRole("button", { name: "Uploading..." });
+    expect(submitBtn).toBeDisabled();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(screen.getByRole("dialog", { name: "Edit profile" }));
+    expect(
+      screen.getByRole("dialog", { name: "Edit profile" }),
+    ).toBeInTheDocument();
   });
 });

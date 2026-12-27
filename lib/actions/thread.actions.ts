@@ -437,6 +437,7 @@ export async function fetchMoreFeedThreads(cursor: FeedCursor, limit = 10) {
     const { threads, nextCursor, hasMore } = await getPaginatedFeedThreads({
       limit,
       cursor,
+      excludeAuthorId: user._id,
     });
 
     const feedThreads = await buildThreadCardData(threads, user._id);
