@@ -2,13 +2,13 @@
 
 A full-stack social media application inspired by Threads, built with Next.js 16, React 19, TypeScript, Tailwind CSS v4, Clerk, and MongoDB.
 
-The project focuses on building a maintainable social platform with authentication, user profiles, follow relationships, private accounts, interaction controls, text and image threads, reposts and quote threads, saved bookmarks, cursor-based infinite scrolling, nested replies, direct messaging and message requests, social interactions, an activity and notifications feed, unified search, mentions and hashtags, communities, and dark/light theming.
+The project focuses on building a maintainable social platform with authentication, user profiles, follow relationships, private accounts, interaction controls, text and image threads, centralized modal thread composition with community tagging, reposts and quote threads, saved bookmarks, cursor-based infinite scrolling, nested replies, direct messaging and message requests, social interactions, an activity and notifications feed, unified search, mentions and hashtags, communities, and dark/light theming.
 
 **Repository:** [threads-clone](https://github.com/tripathirakeshofficial/threads-clone)
 
 ## Current Status
 
-Authentication, user onboarding, profile editing with live username availability checks, follow relationships and private accounts, tabbed account settings (privacy, interaction controls, and appearance), dark/light mode theming, thread creation (text and media), reposts and quote threads (with `QuotedThreadCard`, `QuoteThreadDialog`, and a profile **Reposts** tab), bookmarks and saved threads (`/saved`, `bookmark.actions.ts`, `InfiniteSavedFeed`), cursor-based infinite scroll for home and community feeds, public user profiles, guest profile access, thread details, nested replies (`ReplyTree`) with inline composition, ancestor breadcrumbs, and media attachments, thread and reply deletion with atomic descendant and media cleanup, direct messaging (`/conversations` and `/conversations/[conversationId]`) with inbox/requests tabs, read receipts, unsending, and deletion, like interactions, an activity feed with unread badges and inline request actions, unified search (including reply-inclusive `#hashtag` search), mentions and hashtags, communities, community threads, right-sidebar discovery widgets, and member role management are implemented.
+Authentication, user onboarding, profile editing with live username availability checks, follow relationships and private accounts, tabbed account settings (privacy, interaction controls, and appearance), dark/light mode theming, centralized modal thread creation (`CreateThreadModal` portaled to `document.body` with **Tag community** support via `getJoinedCommunitiesByUserId`, triggered from `LeftSidebar`, `Bottombar`, and `HomeComposerTrigger`), reposts and quote threads (with `QuotedThreadCard`, `QuoteThreadDialog`, and a profile **Reposts** tab), bookmarks and saved threads (`/saved`, `bookmark.actions.ts`, `InfiniteSavedFeed`), cursor-based infinite scroll for home and community feeds, public user profiles, guest profile access, thread details, nested replies (`ReplyTree`) with inline composition, ancestor breadcrumbs, and media attachments, thread and reply deletion with atomic descendant and media cleanup, direct messaging (`/conversations` and `/conversations/[conversationId]`) with inbox/requests tabs, read receipts, unsending, and deletion, like interactions, an activity feed with unread badges and inline request actions, unified search (including reply-inclusive `#hashtag` search), mentions and hashtags, communities, community threads, right-sidebar discovery widgets, and member role management are implemented.
 
 Search supports people, usernames, and threads through a dedicated search page and autocomplete. Results include relevance-based ranking for the combined Top view, category-specific filtering, pagination, and validated server-side search requests. Exact `#hashtag` searches include matching replies while maintaining isolation for community-gated threads.
 
@@ -18,9 +18,9 @@ Activity (`/activity`) aggregates follows, likes, replies, mentions, and communi
 
 Direct messaging (`/conversations` and `/conversations/[conversationId]`) supports starting conversations from profiles (`MessageButton`), inbox and message-request tabs with unread count badges, accepting or declining pending message requests, sending messages with Enter/Shift+Enter handling and character limits, unsending own messages, cursor-based older message pagination with scroll restoration, read receipts, and conversation deletion with confirmation.
 
-Thread, reply, profile, and community navigation use public URLs based on usernames and cryptographically generated public IDs. Both `(root)` and `(public)` layouts use a shared `2:6:2` grid shell with independent middle-column scrolling, with authenticated sidebars and the right sidebar gated to signed-in users with a database profile. Guests can view public profiles and threads, while authenticated profile owners and active community members can create and manage threads. Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
+Thread, reply, profile, and community navigation use public URLs based on usernames and cryptographically generated public IDs. Both `(root)` and `(public)` layouts use a shared `2:6:2` grid shell with independent middle-column scrolling, with authenticated sidebars and the right sidebar gated to signed-in users with a database profile. Guests can view public profiles and threads, while authenticated users can compose threads from anywhere via `CreateThreadModal` (and active community members can post directly inside communities). Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
 
-The repository includes an automated Vitest test suite (`node` and `jsdom` with `vmThreads` pool) covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**137 test files, 1,017 tests** passing, with **98.81% statements**, **95.39% branches**, **99.19% functions**, and **99.36% lines** across the configured scope).
+The repository includes an automated Vitest test suite (`node` and `jsdom` with `vmThreads` pool) covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**139 test files, 1,030 tests** passing, with **98.87% statements**, **95.53% branches**, **99.21% functions**, and **99.41% lines** across the configured scope).
 
 Development is ongoing, with real-time updates (WebSockets / SSE) planned.
 
@@ -32,6 +32,8 @@ Development is ongoing, with real-time updates (WebSockets / SSE) planned.
 - User onboarding and MongoDB profile creation with profile photo uploads via UploadThing.
 - User profiles with name, username, bio, and profile image, plus an in-place `EditProfileModal` with debounced username availability checks, reserved-username protection, and avatar uploads.
 - Follow system (`FollowButton`, `FollowListModal`) supporting public follows, private-account follow requests, approve/decline actions, follower/following/request lists, and private profile content gating.
+- Centralized thread creation modal (`CreateThreadModal`, portaled to `document.body`) accessible from the `+ Create` button in `LeftSidebar` and `Bottombar`, plus a Threads-style `HomeComposerTrigger` (avatar, `@username`, and `"What's new?"` prompt) at the top of the home feed.
+- Community tagging inside `ThreadComposer` (`Tag community` picker populated via `getJoinedCommunitiesByUserId` for owned and joined active communities), with inline profile composers removed in favor of the global modal.
 - Reposts and quote threads (`repost.actions.ts`, `QuoteThreadDialog`, `QuotedThreadCard`, `useThreadActions`) supporting optimistic repost/unrepost toggles on eligible public top-level threads, quoting threads, unavailable-source fallbacks, and a **Reposts** tab on `/@[username]` with ordered hydration and privacy filtering.
 - Bookmarks and saved threads (`/saved`, `bookmark.actions.ts`, `InfiniteSavedFeed`, `useThreadActions`) supporting optimistic bookmark/unbookmark toggles on threads, cursor-based infinite scrolling, and ordered hydration on the Saved feed.
 - Direct messaging and message requests (`/conversations`, `/conversations/[conversationId]`, `ConversationList`, `MessageThread`, `MessageButton`) supporting inbox and requests tabs, unread count badges, pending request accept/decline workflows, sending messages with Enter/Shift+Enter and character limits, unsending own messages, cursor-based older message pagination with scroll snapshot restoration, read receipts, and conversation deletion with confirmation.
@@ -40,7 +42,6 @@ Development is ongoing, with real-time updates (WebSockets / SSE) planned.
 - Dark and light mode theming powered by `next-themes` (`ThemeProvider`, `ThemeToggleButton` in the top bar, and appearance settings).
 - Public username-based profile URLs and guest profile access.
 - Display profile information, top-level threads, follower/following counts, and thread counts.
-- Show the thread composer only to the profile owner (and to active members inside communities).
 - Create text and image threads (maximum 500 characters, UploadThing media attachments) and browse chronological home and community feeds with cursor-based infinite scrolling (`InfiniteThreadFeed` via `IntersectionObserver`).
 - Server-side `@mention` verification (respecting each user's `allowMentions` policy) and normalized `#hashtag` extraction with clickable `/@username` and `/search?q=%23tag&tab=threads` links.
 - Debounced `@mention` and `#hashtag` autocomplete with keyboard navigation, auto-scroll, `Enter` to submit, and `Shift+Enter` for newlines.
@@ -132,13 +133,13 @@ threads-clone/
 │   ├── activity/            # Activity feed client, filter tabs, and inline request actions
 │   ├── communities/         # Community header, directory, discovery, and dialogs
 │   ├── conversations/       # ConversationList and MessageThread
-│   ├── forms/               # Account profile, thread/reply composers, and community forms
+│   ├── forms/               # Account profile, thread/reply composers (with community tagging), and community forms
 │   ├── profile/             # Edit profile modal, follow button, follow list modal, and message button
 │   ├── providers/           # ThemeProvider wrapper
 │   ├── search/              # Search autocomplete and results
 │   ├── settings/            # Privacy, interaction controls, appearance cards, and section tabs
-│   ├── shared/              # Topbar, theme toggle, sidebars (including RightSidebarSection), and bottom bar
-│   ├── threads/             # Thread cards, ReplyTree, quote/repost dialogs, infinite feeds (including InfiniteSavedFeed), details, and delete dialog
+│   ├── shared/              # Topbar, theme toggle, sidebars (including RightSidebarSection), bottom bar, and CreateThreadModal
+│   ├── threads/             # HomeComposerTrigger, thread cards, ReplyTree, quote/repost dialogs, infinite feeds (including InfiniteSavedFeed), details, and delete dialog
 │   └── ui/                  # Shared UI primitives
 ├── constants/               # Shared application constants
 ├── database/
@@ -253,12 +254,12 @@ npm run test:coverage
 
 **Latest test run:**
 
-- **Test files:** 137 passed (137)
-- **Tests:** 1,017 passed (1,017)
-- **Statements:** 98.81%
-- **Branches:** 95.39%
-- **Functions:** 99.19%
-- **Lines:** 99.36%
+- **Test files:** 139 passed (139)
+- **Tests:** 1,030 passed (1,030)
+- **Statements:** 98.87%
+- **Branches:** 95.53%
+- **Functions:** 99.21%
+- **Lines:** 99.41%
 
 The remaining uncovered lines are defensive/unreachable runtime guards (such as fallback checks behind Zod validation, disabled buttons, or guaranteed map initialization). Coverage reports are generated in `text`, `html`, and `lcov` formats.
 
@@ -314,7 +315,8 @@ The project is being developed incrementally:
 13. Nested replies (`ReplyTree`), inline reply composition with media, ancestor breadcrumbs, batched reply fetching, and reply-inclusive `#hashtag` search.
 14. Bookmarks and saved threads (`/saved`, `InfiniteSavedFeed`, `bookmark.actions.ts`).
 15. Direct messaging (`/conversations`), message requests, read receipts, unsending, and conversation deletion.
-16. Real-time updates via WebSockets / SSE (planned).
+16. Centralized `CreateThreadModal` (portaled), `HomeComposerTrigger`, and community tagging in the thread composer.
+17. Real-time updates via WebSockets / SSE (planned).
 
 ## License
 
