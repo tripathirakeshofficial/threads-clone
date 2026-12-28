@@ -11,11 +11,6 @@ describe("constants/index", () => {
         label: "Home",
       },
       {
-        imgURL: "/assets/search.svg",
-        route: "/search",
-        label: "Search",
-      },
-      {
         imgURL: "/assets/heart.svg",
         route: "/activity",
         label: "Activity",

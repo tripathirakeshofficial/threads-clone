@@ -1,12 +1,15 @@
 "use client";
 
 import { SignOutButton } from "@clerk/nextjs";
-import { Bookmark, Send } from "lucide-react";
+import { Bookmark, Plus, Send } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 
+import CreateThreadModal, {
+  type JoinedCommunityOption,
+} from "@/components/shared/CreateThreadModal";
 import { sidebarLinks } from "@/constants";
 
 const ACTIVITY_READ_EVENT = "threads:activity-read";
@@ -20,15 +23,24 @@ interface LeftSidebarProps {
   profileUrl: string;
   unreadActivityCount?: number;
   unreadMessagesCount?: number;
+  authorId?: string;
+  authorUsername?: string;
+  authorImage?: string;
+  joinedCommunities?: JoinedCommunityOption[];
 }
 
 const LeftSidebar = ({
   profileUrl,
   unreadActivityCount = 0,
   unreadMessagesCount = 0,
+  authorId,
+  authorUsername,
+  authorImage,
+  joinedCommunities = [],
 }: LeftSidebarProps) => {
   const pathname = usePathname();
   const [badgeCount, setBadgeCount] = useState(unreadActivityCount);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
 
   useEffect(() => {
     setBadgeCount(unreadActivityCount);
@@ -63,7 +75,7 @@ const LeftSidebar = ({
   return (
     <section className="custom-scrollbar leftsidebar">
       <div className="flex w-full flex-1 flex-col gap-6 px-4">
-        {sidebarLinks.map((link) => {
+        {sidebarLinks.map((link, index) => {
           const isProfileLink = link.label === "Profile";
           const isActivityLink = link.route === "/activity";
           const isConversationsLink = link.route === "/conversations";
@@ -78,75 +90,96 @@ const LeftSidebar = ({
                 pathname.startsWith(`${link.route}/`);
 
           return (
-            <Link
-              href={href}
-              key={link.label}
-              className={`leftsidebar_link items-center gap-3 py-3 ${
-                isActive ? "bg-primary-500 text-white" : "hover:bg-dark-3"
-              }`}
-              aria-current={isActive ? "page" : undefined}
-            >
-              <span className="flex size-5 shrink-0 items-center justify-center">
-                {isSavedLink ? (
-                  <Bookmark
-                    className={`size-5 ${
-                      isActive ? "text-white" : "text-light-1"
-                    }`}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                ) : isConversationsLink ? (
-                  <Send
-                    className={`size-5 ${
-                      isActive ? "text-white" : "text-light-1"
-                    }`}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <Image
-                    src={link.imgURL}
-                    alt=""
-                    width={20}
-                    height={20}
-                    className={`size-5 object-contain ${
-                      isActive ? "" : "invert dark:invert-0"
-                    }`}
-                  />
-                )}
-              </span>
-              <span
-                className={`text-small-medium leading-5 max-lg:hidden ${
-                  isActive ? "text-white" : "text-light-1"
+            <Fragment key={link.label}>
+              {index === 3 && (
+                <button
+                  type="button"
+                  onClick={() => setIsCreateOpen(true)}
+                  aria-label="Create thread"
+                  className="leftsidebar_link w-full cursor-pointer items-center gap-3 rounded-xl border border-dark-4 bg-dark-3 py-3 text-left shadow-sm transition-colors hover:bg-dark-4"
+                >
+                  <span className="flex size-5 shrink-0 items-center justify-center">
+                    <Plus
+                      className="size-5 text-light-1"
+                      strokeWidth={2.5}
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <span className="text-small-medium leading-5 text-light-1 max-lg:hidden">
+                    Create
+                  </span>
+                </button>
+              )}
+
+              <Link
+                href={href}
+                className={`leftsidebar_link items-center gap-3 py-3 ${
+                  isActive ? "bg-primary-500 text-white" : "hover:bg-dark-3"
                 }`}
+                aria-current={isActive ? "page" : undefined}
               >
-                {link.label}
-              </span>
-              {isActivityLink && badgeCount > 0 && (
+                <span className="flex size-5 shrink-0 items-center justify-center">
+                  {isSavedLink ? (
+                    <Bookmark
+                      className={`size-5 ${
+                        isActive ? "text-white" : "text-light-1"
+                      }`}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                  ) : isConversationsLink ? (
+                    <Send
+                      className={`size-5 ${
+                        isActive ? "text-white" : "text-light-1"
+                      }`}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Image
+                      src={link.imgURL}
+                      alt=""
+                      width={20}
+                      height={20}
+                      className={`size-5 object-contain ${
+                        isActive ? "" : "invert dark:invert-0"
+                      }`}
+                    />
+                  )}
+                </span>
                 <span
-                  aria-label={`${badgeCount} unread activities`}
-                  className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[11px] font-semibold leading-none tabular-nums max-lg:hidden ${
-                    isActive
-                      ? "bg-white text-primary-500"
-                      : "bg-primary-500 text-white"
+                  className={`text-small-medium leading-5 max-lg:hidden ${
+                    isActive ? "text-white" : "text-light-1"
                   }`}
                 >
-                  {badgeLabel}
+                  {link.label}
                 </span>
-              )}
-              {isConversationsLink && unreadMessagesCount > 0 && (
-                <span
-                  aria-label={`${unreadMessagesCount} unread conversations`}
-                  className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[11px] font-semibold leading-none tabular-nums max-lg:hidden ${
-                    isActive
-                      ? "bg-white text-primary-500"
-                      : "bg-primary-500 text-white"
-                  }`}
-                >
-                  {messagesBadgeLabel}
-                </span>
-              )}
-            </Link>
+                {isActivityLink && badgeCount > 0 && (
+                  <span
+                    aria-label={`${badgeCount} unread activities`}
+                    className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[11px] font-semibold leading-none tabular-nums max-lg:hidden ${
+                      isActive
+                        ? "bg-white text-primary-500"
+                        : "bg-primary-500 text-white"
+                    }`}
+                  >
+                    {badgeLabel}
+                  </span>
+                )}
+                {isConversationsLink && unreadMessagesCount > 0 && (
+                  <span
+                    aria-label={`${unreadMessagesCount} unread conversations`}
+                    className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[11px] font-semibold leading-none tabular-nums max-lg:hidden ${
+                      isActive
+                        ? "bg-white text-primary-500"
+                        : "bg-primary-500 text-white"
+                    }`}
+                  >
+                    {messagesBadgeLabel}
+                  </span>
+                )}
+              </Link>
+            </Fragment>
           );
         })}
       </div>
@@ -197,6 +230,17 @@ const LeftSidebar = ({
           </button>
         </SignOutButton>
       </div>
+
+      {authorId && authorUsername && authorImage && (
+        <CreateThreadModal
+          isOpen={isCreateOpen}
+          onClose={() => setIsCreateOpen(false)}
+          authorId={authorId}
+          authorUsername={authorUsername}
+          authorImage={authorImage}
+          joinedCommunities={joinedCommunities}
+        />
+      )}
     </section>
   );
 };

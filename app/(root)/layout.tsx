@@ -7,6 +7,7 @@ import LeftSidebar from "@/components/shared/LeftSidebar";
 import RightSidebar from "@/components/shared/RightSidebar";
 import Topbar from "@/components/shared/Topbar";
 import { getUnreadActivityCount } from "@/database/actions/activity.actions";
+import { getJoinedCommunitiesByUserId } from "@/database/actions/community-membership.actions";
 import { getUnreadMessagesCount } from "@/database/actions/message.actions";
 import { getUserByClerkId } from "@/database/actions/user.actions";
 
@@ -22,12 +23,16 @@ const RootGroupLayout = async ({ children }: { children: ReactNode }) => {
   }
 
   const profileUrl = `/@${existingUser.username}`;
-  const [unreadActivityCount, unreadMessagesCount] = existingUser._id
-    ? await Promise.all([
-        getUnreadActivityCount(existingUser._id),
-        getUnreadMessagesCount(existingUser._id),
-      ])
-    : [0, 0];
+  const authorId = existingUser._id?.toString();
+
+  const [unreadActivityCount, unreadMessagesCount, joinedCommunities] =
+    existingUser._id
+      ? await Promise.all([
+          getUnreadActivityCount(existingUser._id),
+          getUnreadMessagesCount(existingUser._id),
+          getJoinedCommunitiesByUserId(existingUser._id),
+        ])
+      : [0, 0, []];
 
   return (
     <>
@@ -37,6 +42,10 @@ const RootGroupLayout = async ({ children }: { children: ReactNode }) => {
           profileUrl={profileUrl}
           unreadActivityCount={unreadActivityCount}
           unreadMessagesCount={unreadMessagesCount}
+          authorId={authorId}
+          authorUsername={existingUser.username}
+          authorImage={existingUser.image}
+          joinedCommunities={joinedCommunities}
         />
         <section className="custom-scrollbar main-container md:col-span-6 xl:col-span-1">
           <div className="w-full max-w-4xl">{children}</div>
@@ -46,6 +55,10 @@ const RootGroupLayout = async ({ children }: { children: ReactNode }) => {
       <Bottombar
         profileUrl={profileUrl}
         unreadActivityCount={unreadActivityCount}
+        authorId={authorId}
+        authorUsername={existingUser.username}
+        authorImage={existingUser.image}
+        joinedCommunities={joinedCommunities}
       />
     </>
   );

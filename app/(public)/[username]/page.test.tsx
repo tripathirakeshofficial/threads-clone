@@ -15,7 +15,6 @@ const {
   getFollowingListMock,
   getPendingFollowRequestsMock,
   buildThreadCardDataMock,
-  threadComposerMock,
   threadCardMock,
   editProfileModalMock,
   followButtonMock,
@@ -34,7 +33,6 @@ const {
   getFollowingListMock: vi.fn(),
   getPendingFollowRequestsMock: vi.fn(),
   buildThreadCardDataMock: vi.fn(),
-  threadComposerMock: vi.fn(),
   threadCardMock: vi.fn(),
   editProfileModalMock: vi.fn(),
   followButtonMock: vi.fn(),
@@ -97,10 +95,6 @@ vi.mock("@/lib/utils/thread.utils", () => ({
   buildThreadCardData: buildThreadCardDataMock,
 }));
 
-vi.mock("@/components/forms/ThreadComposer", () => ({
-  default: threadComposerMock,
-}));
-
 vi.mock("@/components/threads/ThreadCard", () => ({
   default: threadCardMock,
 }));
@@ -153,9 +147,6 @@ describe("app/(public)/[username]/page", () => {
     getFollowingListMock.mockResolvedValue([]);
     getPendingFollowRequestsMock.mockResolvedValue([]);
     buildThreadCardDataMock.mockResolvedValue([]);
-    threadComposerMock.mockImplementation(() => (
-      <div data-testid="thread-composer" />
-    ));
     threadCardMock.mockImplementation(
       ({ id, text }: { id: string; text?: string }) => (
         <article data-testid="thread-card" data-id={id}>
@@ -241,7 +232,6 @@ describe("app/(public)/[username]/page", () => {
     expect(screen.getByText("0").parentElement).toHaveTextContent("0 threads");
     expect(screen.getByText("No threads yet.")).toBeInTheDocument();
     expect(screen.getByTestId("follow-button")).toBeInTheDocument();
-    expect(screen.queryByTestId("thread-composer")).not.toBeInTheDocument();
   });
 
   it("renders singular thread count and null viewer when Clerk user has no DB profile", async () => {
@@ -266,7 +256,6 @@ describe("app/(public)/[username]/page", () => {
     expect(screen.getByText("1").parentElement).toHaveTextContent("1 thread");
     expect(screen.getByTestId("thread-card")).toHaveTextContent("First thread");
     expect(threadCardMock.mock.calls[0][0]).toEqual(cardData[0]);
-    expect(screen.queryByTestId("thread-composer")).not.toBeInTheDocument();
   });
 
   it("renders bio, avatar, plural count, and thread cards for a signed-in non-owner", async () => {
@@ -300,10 +289,9 @@ describe("app/(public)/[username]/page", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("2").parentElement).toHaveTextContent("2 threads");
     expect(screen.getAllByTestId("thread-card")).toHaveLength(2);
-    expect(screen.queryByTestId("thread-composer")).not.toBeInTheDocument();
   });
 
-  it("renders ThreadComposer, EditProfileModal, and owner empty state when viewer matches profile", async () => {
+  it("renders EditProfileModal and owner empty state when viewer matches profile", async () => {
     const ownerId = makeObjectId("user_profile_1");
 
     getUserByUsernameMock.mockResolvedValueOnce(baseProfile);
@@ -324,7 +312,6 @@ describe("app/(public)/[username]/page", () => {
     expect(
       screen.getByRole("link", { name: "Account settings" }),
     ).toHaveAttribute("href", "/settings");
-    expect(screen.getByTestId("thread-composer")).toBeInTheDocument();
     expect(
       screen.getByText("You haven't posted any threads yet."),
     ).toBeInTheDocument();

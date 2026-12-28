@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const authMock = vi.fn();
 const getUserByClerkIdMock = vi.fn();
 const getUnreadActivityCountMock = vi.fn();
+const getUnreadMessagesCountMock = vi.fn();
+const getJoinedCommunitiesByUserIdMock = vi.fn();
 
 vi.mock("@clerk/nextjs/server", () => ({
   auth: () => authMock(),
@@ -17,6 +19,16 @@ vi.mock("@/database/actions/user.actions", () => ({
 vi.mock("@/database/actions/activity.actions", () => ({
   getUnreadActivityCount: (...args: unknown[]) =>
     getUnreadActivityCountMock(...args),
+}));
+
+vi.mock("@/database/actions/message.actions", () => ({
+  getUnreadMessagesCount: (...args: unknown[]) =>
+    getUnreadMessagesCountMock(...args),
+}));
+
+vi.mock("@/database/actions/community-membership.actions", () => ({
+  getJoinedCommunitiesByUserId: (...args: unknown[]) =>
+    getJoinedCommunitiesByUserIdMock(...args),
 }));
 
 vi.mock("@/components/shared/Topbar", () => ({
@@ -67,6 +79,8 @@ describe("app/(public)/layout", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getUnreadActivityCountMock.mockResolvedValue(0);
+    getUnreadMessagesCountMock.mockResolvedValue(0);
+    getJoinedCommunitiesByUserIdMock.mockResolvedValue([]);
   });
 
   it("omits authenticated navigation bars when signed out", async () => {
@@ -80,6 +94,8 @@ describe("app/(public)/layout", () => {
 
     expect(getUserByClerkIdMock).not.toHaveBeenCalled();
     expect(getUnreadActivityCountMock).not.toHaveBeenCalled();
+    expect(getUnreadMessagesCountMock).not.toHaveBeenCalled();
+    expect(getJoinedCommunitiesByUserIdMock).not.toHaveBeenCalled();
     expect(screen.getByTestId("topbar")).toBeInTheDocument();
     expect(screen.queryByTestId("right-sidebar")).not.toBeInTheDocument();
     expect(screen.getByTestId("public-content")).toHaveTextContent("Profile");
@@ -99,6 +115,8 @@ describe("app/(public)/layout", () => {
 
     expect(getUserByClerkIdMock).toHaveBeenCalledWith("clerk_1");
     expect(getUnreadActivityCountMock).not.toHaveBeenCalled();
+    expect(getUnreadMessagesCountMock).not.toHaveBeenCalled();
+    expect(getJoinedCommunitiesByUserIdMock).not.toHaveBeenCalled();
     expect(screen.getByTestId("topbar")).toBeInTheDocument();
     expect(screen.queryByTestId("right-sidebar")).not.toBeInTheDocument();
     expect(screen.queryByTestId("left-sidebar")).not.toBeInTheDocument();
@@ -110,8 +128,11 @@ describe("app/(public)/layout", () => {
     getUserByClerkIdMock.mockResolvedValue({
       _id: "user_1",
       username: "rakesh",
+      image: "https://img.clerk.com/rakesh.png",
     });
     getUnreadActivityCountMock.mockResolvedValue(4);
+    getUnreadMessagesCountMock.mockResolvedValue(2);
+    getJoinedCommunitiesByUserIdMock.mockResolvedValue([]);
 
     const ui = await PublicLayout({
       children: (<div data-testid="public-content">Profile</div>) as ReactNode,
@@ -120,6 +141,8 @@ describe("app/(public)/layout", () => {
     render(ui);
 
     expect(getUnreadActivityCountMock).toHaveBeenCalledWith("user_1");
+    expect(getUnreadMessagesCountMock).toHaveBeenCalledWith("user_1");
+    expect(getJoinedCommunitiesByUserIdMock).toHaveBeenCalledWith("user_1");
     expect(screen.getByTestId("left-sidebar")).toHaveAttribute(
       "data-profile-url",
       "/@rakesh",

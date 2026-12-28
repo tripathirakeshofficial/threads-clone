@@ -6,16 +6,18 @@ const {
   redirectMock,
   getUserByClerkIdMock,
   getPaginatedFeedThreadsMock,
+  getJoinedCommunitiesByUserIdMock,
   buildThreadCardDataMock,
-  threadComposerMock,
+  homeComposerTriggerMock,
   infiniteThreadFeedMock,
 } = vi.hoisted(() => ({
   currentUserMock: vi.fn(),
   redirectMock: vi.fn(),
   getUserByClerkIdMock: vi.fn(),
   getPaginatedFeedThreadsMock: vi.fn(),
+  getJoinedCommunitiesByUserIdMock: vi.fn(),
   buildThreadCardDataMock: vi.fn(),
-  threadComposerMock: vi.fn(),
+  homeComposerTriggerMock: vi.fn(),
   infiniteThreadFeedMock: vi.fn(),
 }));
 
@@ -35,12 +37,16 @@ vi.mock("@/database/actions/thread.actions", () => ({
   getPaginatedFeedThreads: getPaginatedFeedThreadsMock,
 }));
 
+vi.mock("@/database/actions/community-membership.actions", () => ({
+  getJoinedCommunitiesByUserId: getJoinedCommunitiesByUserIdMock,
+}));
+
 vi.mock("@/lib/utils/thread.utils", () => ({
   buildThreadCardData: buildThreadCardDataMock,
 }));
 
-vi.mock("@/components/forms/ThreadComposer", () => ({
-  default: threadComposerMock,
+vi.mock("@/components/threads/HomeComposerTrigger", () => ({
+  default: homeComposerTriggerMock,
 }));
 
 vi.mock("@/components/threads/InfiniteThreadFeed", () => ({
@@ -56,8 +62,9 @@ describe("app/(root)/page", () => {
     redirectMock.mockImplementation((url: string) => {
       throw new Error(`NEXT_REDIRECT:${url}`);
     });
-    threadComposerMock.mockImplementation(() => (
-      <div data-testid="thread-composer" />
+    getJoinedCommunitiesByUserIdMock.mockResolvedValue([]);
+    homeComposerTriggerMock.mockImplementation(() => (
+      <div data-testid="home-composer-trigger" />
     ));
     infiniteThreadFeedMock.mockImplementation(
       ({
@@ -102,14 +109,22 @@ describe("app/(root)/page", () => {
     expect(getPaginatedFeedThreadsMock).not.toHaveBeenCalled();
   });
 
-  it("renders the composer and empty-state copy when there are no threads", async () => {
+  it("renders HomeComposerTrigger and empty-state copy when there are no threads", async () => {
+    const joinedCommunities = [
+      { id: "c1", publicId: "devs", name: "Developers" },
+    ];
     currentUserMock.mockResolvedValueOnce({ id: "clerk_1" });
-    getUserByClerkIdMock.mockResolvedValueOnce({ _id: "user_1" });
+    getUserByClerkIdMock.mockResolvedValueOnce({
+      _id: "user_1",
+      username: "alice_dev",
+      image: "",
+    });
     getPaginatedFeedThreadsMock.mockResolvedValueOnce({
       threads: [],
       nextCursor: null,
       hasMore: false,
     });
+    getJoinedCommunitiesByUserIdMock.mockResolvedValueOnce(joinedCommunities);
     buildThreadCardDataMock.mockResolvedValueOnce([]);
 
     render(await Home());
@@ -118,11 +133,15 @@ describe("app/(root)/page", () => {
       limit: 10,
       excludeAuthorId: "user_1",
     });
+    expect(getJoinedCommunitiesByUserIdMock).toHaveBeenCalledWith("user_1");
     expect(buildThreadCardDataMock).toHaveBeenCalledWith([], "user_1");
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Home" }),
-    ).toBeInTheDocument();
-    expect(screen.getByTestId("thread-composer")).toBeInTheDocument();
+    expect(screen.getByTestId("home-composer-trigger")).toBeInTheDocument();
+    expect(homeComposerTriggerMock.mock.calls[0][0]).toEqual({
+      authorId: "user_1",
+      authorUsername: "alice_dev",
+      authorImage: "",
+      joinedCommunities,
+    });
     expect(
       screen.getByText("No threads yet. Be the first to post!"),
     ).toBeInTheDocument();
@@ -144,7 +163,11 @@ describe("app/(root)/page", () => {
     const nextCursor = { createdAt: "2026-12-24T00:00:00.000Z", id: "t2" };
 
     currentUserMock.mockResolvedValueOnce({ id: "clerk_1" });
-    getUserByClerkIdMock.mockResolvedValueOnce({ _id: "user_1" });
+    getUserByClerkIdMock.mockResolvedValueOnce({
+      _id: "user_1",
+      username: "alice_dev",
+      image: "https://img.clerk.com/alice.png",
+    });
     getPaginatedFeedThreadsMock.mockResolvedValueOnce({
       threads: rawThreads,
       nextCursor,

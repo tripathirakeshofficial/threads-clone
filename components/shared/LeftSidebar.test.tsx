@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { usePathnameMock } = vi.hoisted(() => ({
+const { usePathnameMock, createThreadModalMock } = vi.hoisted(() => ({
   usePathnameMock: vi.fn(),
+  createThreadModalMock: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -51,6 +52,10 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock("@/components/shared/CreateThreadModal", () => ({
+  default: createThreadModalMock,
+}));
+
 vi.mock("@/constants", () => ({
   sidebarLinks: [
     { imgURL: "/assets/home.svg", route: "/", label: "Home" },
@@ -77,6 +82,16 @@ describe("components/shared/LeftSidebar", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     usePathnameMock.mockReturnValue("/");
+    createThreadModalMock.mockImplementation(
+      ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
+        isOpen ? (
+          <div data-testid="create-thread-modal">
+            <button type="button" onClick={onClose}>
+              Close modal
+            </button>
+          </div>
+        ) : null,
+    );
   });
 
   it("renders all links with full labels, profileUrl, and the logout button with redirectUrl", () => {
@@ -97,6 +112,10 @@ describe("components/shared/LeftSidebar", () => {
     expect(profileLink).toHaveAttribute("href", "/@alice");
 
     expect(screen.getByText("Create Thread")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Create thread" }),
+    ).toBeInTheDocument();
+    expect(createThreadModalMock).not.toHaveBeenCalled();
 
     expect(homeLink).toHaveAttribute("aria-current", "page");
     expect(homeLink).toHaveClass("bg-primary-500");
@@ -216,5 +235,41 @@ describe("components/shared/LeftSidebar", () => {
     // Prop updates still sync
     rerender(<LeftSidebar profileUrl="/@alice" unreadActivityCount={5} />);
     expect(screen.getByLabelText("5 unread activities")).toHaveTextContent("5");
+  });
+
+  it("opens and closes CreateThreadModal when author props are provided", () => {
+    const joinedCommunities = [
+      { id: "c1", publicId: "devs", name: "Developers" },
+    ];
+
+    render(
+      <LeftSidebar
+        profileUrl="/@alice"
+        authorId="user_1"
+        authorUsername="alice"
+        authorImage="https://img.clerk.com/alice.png"
+        joinedCommunities={joinedCommunities}
+      />,
+    );
+
+    expect(screen.queryByTestId("create-thread-modal")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create thread" }));
+
+    expect(screen.getByTestId("create-thread-modal")).toBeInTheDocument();
+    expect(createThreadModalMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        isOpen: true,
+        authorId: "user_1",
+        authorUsername: "alice",
+        authorImage: "https://img.clerk.com/alice.png",
+        joinedCommunities,
+      }),
+      undefined,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Close modal" }));
+
+    expect(screen.queryByTestId("create-thread-modal")).not.toBeInTheDocument();
   });
 });

@@ -6,9 +6,16 @@ const {
   communityFindOneMock,
   communitySelectMock,
   communityLeanMock,
+  communityFindMock,
+  communityFindSelectMock,
+  communityFindSortMock,
+  communityFindLeanMock,
   memberFindOneMock,
   memberSelectMock,
   memberLeanMock,
+  memberFindMock,
+  memberFindSelectMock,
+  memberFindLeanMock,
   memberCreateMock,
   memberDeleteOneMock,
   memberAggregateMock,
@@ -17,9 +24,16 @@ const {
   communityFindOneMock: vi.fn(),
   communitySelectMock: vi.fn(),
   communityLeanMock: vi.fn(),
+  communityFindMock: vi.fn(),
+  communityFindSelectMock: vi.fn(),
+  communityFindSortMock: vi.fn(),
+  communityFindLeanMock: vi.fn(),
   memberFindOneMock: vi.fn(),
   memberSelectMock: vi.fn(),
   memberLeanMock: vi.fn(),
+  memberFindMock: vi.fn(),
+  memberFindSelectMock: vi.fn(),
+  memberFindLeanMock: vi.fn(),
   memberCreateMock: vi.fn(),
   memberDeleteOneMock: vi.fn(),
   memberAggregateMock: vi.fn(),
@@ -32,12 +46,14 @@ vi.mock("@/database", () => ({
 vi.mock("@/database/models/community.model", () => ({
   default: {
     findOne: communityFindOneMock,
+    find: communityFindMock,
   },
 }));
 
 vi.mock("@/database/models/community-member.model", () => ({
   default: {
     findOne: memberFindOneMock,
+    find: memberFindMock,
     create: memberCreateMock,
     deleteOne: memberDeleteOneMock,
     aggregate: memberAggregateMock,
@@ -48,6 +64,7 @@ import {
   getActiveCommunityMembership,
   getCommunityMemberCount,
   getCommunityMembership,
+  getJoinedCommunitiesByUserId,
   joinCommunity,
   leaveCommunity,
 } from "@/database/actions/community-membership.actions";
@@ -64,11 +81,18 @@ describe("database/actions/community-membership.actions", () => {
     communityFindOneMock.mockReturnValue({ select: communitySelectMock });
     communitySelectMock.mockReturnValue({ lean: communityLeanMock });
 
+    communityFindMock.mockReturnValue({ select: communityFindSelectMock });
+    communityFindSelectMock.mockReturnValue({ sort: communityFindSortMock });
+    communityFindSortMock.mockReturnValue({ lean: communityFindLeanMock });
+
     memberFindOneMock.mockReturnValue({
       select: memberSelectMock,
       lean: memberLeanMock,
     });
     memberSelectMock.mockReturnValue({ lean: memberLeanMock });
+
+    memberFindMock.mockReturnValue({ select: memberFindSelectMock });
+    memberFindSelectMock.mockReturnValue({ lean: memberFindLeanMock });
   });
 
   describe("joinCommunity", () => {
@@ -315,6 +339,75 @@ describe("database/actions/community-membership.actions", () => {
       memberAggregateMock.mockResolvedValue([{ total: 0 }]);
 
       expect(await getCommunityMemberCount(communityId)).toBe(1);
+    });
+  });
+
+  describe("getJoinedCommunitiesByUserId", () => {
+    it("returns active communities the user owns or is an active member of", async () => {
+      const joinedCommunityId = new Types.ObjectId();
+      const ownedCommunityId = new Types.ObjectId();
+
+      memberFindLeanMock.mockResolvedValue([
+        { communityId: joinedCommunityId },
+      ]);
+      communityFindLeanMock.mockResolvedValue([
+        { _id: ownedCommunityId, publicId: "ai-nerds", name: "AI NERDS" },
+        {
+          _id: joinedCommunityId,
+          publicId: "cricket",
+          name: "Indian Cricket Community",
+        },
+      ]);
+
+      const result = await getJoinedCommunitiesByUserId(userId);
+
+      expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
+      expect(memberFindMock).toHaveBeenCalledWith({
+        userId,
+        status: "active",
+      });
+      expect(memberFindSelectMock).toHaveBeenCalledWith("communityId");
+      expect(communityFindMock).toHaveBeenCalledWith({
+        status: "active",
+        $or: [{ ownerId: userId }, { _id: { $in: [joinedCommunityId] } }],
+      });
+      expect(communityFindSelectMock).toHaveBeenCalledWith("_id publicId name");
+      expect(communityFindSortMock).toHaveBeenCalledWith({ name: 1 });
+      expect(result).toEqual([
+        {
+          id: String(ownedCommunityId),
+          publicId: "ai-nerds",
+          name: "AI NERDS",
+        },
+        {
+          id: String(joinedCommunityId),
+          publicId: "cricket",
+          name: "Indian Cricket Community",
+        },
+      ]);
+    });
+
+    it("queries only owned communities when the user has no active memberships", async () => {
+      const ownedCommunityId = new Types.ObjectId();
+
+      memberFindLeanMock.mockResolvedValue([]);
+      communityFindLeanMock.mockResolvedValue([
+        { _id: ownedCommunityId, publicId: "devs", name: "Developers" },
+      ]);
+
+      const result = await getJoinedCommunitiesByUserId(userId);
+
+      expect(communityFindMock).toHaveBeenCalledWith({
+        status: "active",
+        $or: [{ ownerId: userId }],
+      });
+      expect(result).toEqual([
+        {
+          id: String(ownedCommunityId),
+          publicId: "devs",
+          name: "Developers",
+        },
+      ]);
     });
   });
 });

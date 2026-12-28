@@ -172,3 +172,36 @@ export const getCommunityMemberCount = async (communityId: Types.ObjectId) => {
 
   return activeMemberCount?.total ? activeMemberCount.total + 1 : 1;
 };
+
+// Retrieve all active communities a user owns or has an active membership in.
+export const getJoinedCommunitiesByUserId = async (userId: Types.ObjectId) => {
+  await connectToDatabase();
+
+  const memberships = await CommunityMember.find({
+    userId,
+    status: "active",
+  })
+    .select("communityId")
+    .lean<{ communityId: Types.ObjectId }[]>();
+
+  const memberCommunityIds = memberships.map((m) => m.communityId);
+
+  const communities = await Community.find({
+    status: "active",
+    $or: [
+      { ownerId: userId },
+      ...(memberCommunityIds.length > 0
+        ? [{ _id: { $in: memberCommunityIds } }]
+        : []),
+    ],
+  })
+    .select("_id publicId name")
+    .sort({ name: 1 })
+    .lean<{ _id: Types.ObjectId; publicId: string; name: string }[]>();
+
+  return communities.map((community) => ({
+    id: String(community._id),
+    publicId: community.publicId,
+    name: community.name,
+  }));
+};

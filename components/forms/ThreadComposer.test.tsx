@@ -261,6 +261,7 @@ describe("components/forms/ThreadComposer", () => {
     expect(toastSuccessMock).not.toHaveBeenCalled();
     expect(refreshMock).not.toHaveBeenCalled();
     expect(textarea).toHaveValue("Retry post");
+    expect(screen.getByText("10/500")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Post" })).toBeEnabled();
   });
 
@@ -422,5 +423,137 @@ describe("components/forms/ThreadComposer", () => {
       "Failed to upload images. Please try again.",
     );
     expect(createThreadMock).not.toHaveBeenCalled();
+  });
+
+  it("allows tagging, removing, and submitting a thread with a joined community", async () => {
+    createThreadMock.mockResolvedValue({ success: true });
+    const onSuccess = vi.fn();
+    const joinedCommunities = [
+      { id: "c1", publicId: "devs", name: "Developers" },
+      { id: "c2", publicId: "cricket", name: "Indian Cricket Community" },
+    ];
+
+    render(
+      <ThreadComposer
+        joinedCommunities={joinedCommunities}
+        onSuccess={onSuccess}
+      />,
+    );
+
+    const tagButton = screen.getByRole("button", { name: /tag community/i });
+    fireEvent.click(tagButton);
+
+    const listbox = screen.getByRole("listbox", {
+      name: "Joined communities",
+    });
+    expect(listbox).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("option", { name: "Developers" }));
+
+    expect(
+      screen.queryByRole("listbox", { name: "Joined communities" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Developers")).toBeInTheDocument();
+
+    // Reopen picker to verify aria-selected styling on selected option, then remove tag
+    fireEvent.click(tagButton);
+    expect(screen.getByRole("option", { name: "Developers" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove community tag" }),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Remove community tag" }),
+    ).not.toBeInTheDocument();
+
+    // Select second community and submit
+    fireEvent.click(
+      screen.getByRole("option", { name: "Indian Cricket Community" }),
+    );
+    fireEvent.change(screen.getByPlaceholderText("What's happening?"), {
+      target: { value: "Match day!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+
+    await waitFor(() => {
+      expect(createThreadMock).toHaveBeenCalledWith({
+        text: "Match day!",
+        media: [],
+        communityId: "c2",
+      });
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+    });
+
+    // Selected community resets after successful post
+    expect(
+      screen.queryByRole("button", { name: "Remove community tag" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("hides the community picker when communityId prop is provided and submits with it", async () => {
+    createThreadMock.mockResolvedValue({ success: true });
+
+    render(
+      <ThreadComposer
+        communityId="c1"
+        joinedCommunities={[{ id: "c1", publicId: "devs", name: "Developers" }]}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: /tag community/i }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText("What's happening?"), {
+      target: { value: "Community post" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+
+    await waitFor(() => {
+      expect(createThreadMock).toHaveBeenCalledWith({
+        text: "Community post",
+        media: [],
+        communityId: "c1",
+      });
+    });
+  });
+
+  it("handles quotedThreadId payload and quote-specific success, error, and throw toasts", async () => {
+    createThreadMock
+      .mockResolvedValueOnce({ success: false, message: "Quote failed." })
+      .mockRejectedValueOnce(new Error("Network error"))
+      .mockResolvedValueOnce({ success: true });
+
+    render(<ThreadComposer quotedThreadId="thread_99" submitLabel="Quote" />);
+
+    const textarea = screen.getByPlaceholderText("What's happening?");
+    fireEvent.change(textarea, { target: { value: "Great point!" } });
+
+    // Failure response
+    fireEvent.click(screen.getByRole("button", { name: "Quote" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Quote failed.");
+    expect(toastErrorMock).toHaveBeenCalledWith("Unable to create quote.");
+
+    // Thrown error
+    fireEvent.click(screen.getByRole("button", { name: "Quote" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Unable to publish your thread. Please try again.",
+    );
+    expect(toastErrorMock).toHaveBeenLastCalledWith("Unable to create quote.");
+
+    // Success response
+    fireEvent.click(screen.getByRole("button", { name: "Quote" }));
+    await waitFor(() => {
+      expect(createThreadMock).toHaveBeenLastCalledWith({
+        text: "Great point!",
+        media: [],
+        quotedThreadId: "thread_99",
+      });
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "Quote created successfully.",
+      );
+    });
   });
 });

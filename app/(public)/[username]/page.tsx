@@ -3,7 +3,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import ThreadComposer from "@/components/forms/ThreadComposer";
 import EditProfileModal from "@/components/profile/EditProfileModal";
 import FollowButton from "@/components/profile/FollowButton";
 import FollowListModal from "@/components/profile/FollowListModal";
@@ -313,12 +312,6 @@ export default async function ProfilePage({
           Reposts
         </Link>
       </div>
-
-      {isOwner && activeTab === "threads" && (
-        <div className="border-b border-dark-4 py-5">
-          <ThreadComposer />
-        </div>
-      )}
 
       <div className="mt-1 flex flex-col">
         {!canViewContent ? (

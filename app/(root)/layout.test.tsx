@@ -7,6 +7,7 @@ const {
   getUserByClerkIdMock,
   getUnreadActivityCountMock,
   getUnreadMessagesCountMock,
+  getJoinedCommunitiesByUserIdMock,
   topbarMock,
   leftSidebarMock,
   rightSidebarMock,
@@ -17,6 +18,7 @@ const {
   getUserByClerkIdMock: vi.fn(),
   getUnreadActivityCountMock: vi.fn(),
   getUnreadMessagesCountMock: vi.fn(),
+  getJoinedCommunitiesByUserIdMock: vi.fn(),
   topbarMock: vi.fn(),
   leftSidebarMock: vi.fn(),
   rightSidebarMock: vi.fn(),
@@ -45,6 +47,10 @@ vi.mock("@/database/actions/message.actions", () => ({
   getUnreadMessagesCount: getUnreadMessagesCountMock,
 }));
 
+vi.mock("@/database/actions/community-membership.actions", () => ({
+  getJoinedCommunitiesByUserId: getJoinedCommunitiesByUserIdMock,
+}));
+
 vi.mock("@/components/shared/Topbar", () => ({
   default: topbarMock,
 }));
@@ -68,6 +74,7 @@ describe("app/(root)/layout", () => {
     vi.clearAllMocks();
     getUnreadActivityCountMock.mockResolvedValue(0);
     getUnreadMessagesCountMock.mockResolvedValue(0);
+    getJoinedCommunitiesByUserIdMock.mockResolvedValue([]);
     redirectMock.mockImplementation((url: string) => {
       throw new Error(`NEXT_REDIRECT:${url}`);
     });
@@ -96,6 +103,7 @@ describe("app/(root)/layout", () => {
     expect(getUserByClerkIdMock).not.toHaveBeenCalled();
     expect(getUnreadActivityCountMock).not.toHaveBeenCalled();
     expect(getUnreadMessagesCountMock).not.toHaveBeenCalled();
+    expect(getJoinedCommunitiesByUserIdMock).not.toHaveBeenCalled();
   });
 
   it("redirects authenticated users without a database profile to /onboarding", async () => {
@@ -110,13 +118,18 @@ describe("app/(root)/layout", () => {
   });
 
   it("renders the app shell and passes profileUrl and unread counts to navigation bars", async () => {
+    const joinedCommunities = [
+      { id: "c1", publicId: "devs", name: "Developers" },
+    ];
     authProtectMock.mockResolvedValueOnce({ userId: "clerk_1" });
     getUserByClerkIdMock.mockResolvedValueOnce({
       _id: "user_1",
       username: "alice_dev",
+      image: "https://img.clerk.com/alice.png",
     });
     getUnreadActivityCountMock.mockResolvedValueOnce(3);
     getUnreadMessagesCountMock.mockResolvedValueOnce(2);
+    getJoinedCommunitiesByUserIdMock.mockResolvedValueOnce(joinedCommunities);
 
     render(
       await RootGroupLayout({
@@ -126,6 +139,7 @@ describe("app/(root)/layout", () => {
 
     expect(getUnreadActivityCountMock).toHaveBeenCalledWith("user_1");
     expect(getUnreadMessagesCountMock).toHaveBeenCalledWith("user_1");
+    expect(getJoinedCommunitiesByUserIdMock).toHaveBeenCalledWith("user_1");
     expect(screen.getByTestId("topbar")).toBeInTheDocument();
     expect(screen.getByTestId("right-sidebar")).toBeInTheDocument();
     expect(screen.getByTestId("left-sidebar")).toHaveAttribute(
@@ -141,10 +155,18 @@ describe("app/(root)/layout", () => {
       profileUrl: "/@alice_dev",
       unreadActivityCount: 3,
       unreadMessagesCount: 2,
+      authorId: "user_1",
+      authorUsername: "alice_dev",
+      authorImage: "https://img.clerk.com/alice.png",
+      joinedCommunities,
     });
     expect(bottombarMock.mock.calls[0][0]).toEqual({
       profileUrl: "/@alice_dev",
       unreadActivityCount: 3,
+      authorId: "user_1",
+      authorUsername: "alice_dev",
+      authorImage: "https://img.clerk.com/alice.png",
+      joinedCommunities,
     });
   });
 
@@ -160,10 +182,15 @@ describe("app/(root)/layout", () => {
 
     expect(getUnreadActivityCountMock).not.toHaveBeenCalled();
     expect(getUnreadMessagesCountMock).not.toHaveBeenCalled();
+    expect(getJoinedCommunitiesByUserIdMock).not.toHaveBeenCalled();
     expect(leftSidebarMock.mock.calls[0][0]).toEqual({
       profileUrl: "/@alice_dev",
       unreadActivityCount: 0,
       unreadMessagesCount: 0,
+      authorId: undefined,
+      authorUsername: "alice_dev",
+      authorImage: undefined,
+      joinedCommunities: [],
     });
   });
 });
