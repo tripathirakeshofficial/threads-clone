@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { usePathnameMock } = vi.hoisted(() => ({
+const { usePathnameMock, createThreadModalMock } = vi.hoisted(() => ({
   usePathnameMock: vi.fn(),
+  createThreadModalMock: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -37,6 +38,10 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock("@/components/shared/CreateThreadModal", () => ({
+  default: createThreadModalMock,
+}));
+
 vi.mock("@/constants", () => ({
   sidebarLinks: [
     { imgURL: "/assets/home.svg", route: "/", label: "Home" },
@@ -62,6 +67,16 @@ describe("components/shared/Bottombar", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     usePathnameMock.mockReturnValue("/");
+    createThreadModalMock.mockImplementation(
+      ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) =>
+        isOpen ? (
+          <div data-testid="create-thread-modal">
+            <button type="button" onClick={onClose}>
+              Close modal
+            </button>
+          </div>
+        ) : null,
+    );
   });
 
   it("renders all links with accessible labels and uses profileUrl for Profile", () => {
@@ -84,6 +99,10 @@ describe("components/shared/Bottombar", () => {
     expect(homeLink).toHaveAttribute("aria-current", "page");
     expect(homeLink).toHaveClass("bg-primary-500");
     expect(searchLink).not.toHaveAttribute("aria-current");
+    expect(
+      screen.getByRole("button", { name: "Create thread" }),
+    ).toBeInTheDocument();
+    expect(createThreadModalMock).not.toHaveBeenCalled();
   });
 
   it("marks nested routes as active without activating the root Home link", () => {
@@ -124,5 +143,41 @@ describe("components/shared/Bottombar", () => {
     const profileLink = screen.getByRole("link", { name: /profile/i });
     expect(profileLink).toHaveAttribute("aria-current", "page");
     expect(profileLink).toHaveClass("bg-primary-500");
+  });
+
+  it("opens and closes CreateThreadModal when author props are provided", () => {
+    const joinedCommunities = [
+      { id: "c1", publicId: "devs", name: "Developers" },
+    ];
+
+    render(
+      <Bottombar
+        profileUrl="/@alice"
+        authorId="user_1"
+        authorUsername="alice"
+        authorImage="https://img.clerk.com/alice.png"
+        joinedCommunities={joinedCommunities}
+      />,
+    );
+
+    expect(screen.queryByTestId("create-thread-modal")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create thread" }));
+
+    expect(screen.getByTestId("create-thread-modal")).toBeInTheDocument();
+    expect(createThreadModalMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        isOpen: true,
+        authorId: "user_1",
+        authorUsername: "alice",
+        authorImage: "https://img.clerk.com/alice.png",
+        joinedCommunities,
+      }),
+      undefined,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Close modal" }));
+
+    expect(screen.queryByTestId("create-thread-modal")).not.toBeInTheDocument();
   });
 });

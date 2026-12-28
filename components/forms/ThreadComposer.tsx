@@ -13,6 +13,7 @@ import {
 import { toast } from "sonner";
 
 import MentionAutocompleteDropdown from "@/components/forms/MentionAutocompleteDropdown";
+import type { JoinedCommunityOption } from "@/components/shared/CreateThreadModal";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useMentionAutocomplete } from "@/hooks/useMentionAutocomplete";
@@ -28,6 +29,7 @@ interface SelectedImage {
 interface ThreadComposerProps {
   communityId?: string;
   quotedThreadId?: string;
+  joinedCommunities?: JoinedCommunityOption[];
   placeholder?: string;
   submitLabel?: string;
   onSuccess?: () => void;
@@ -36,6 +38,7 @@ interface ThreadComposerProps {
 const ThreadComposer = ({
   communityId,
   quotedThreadId,
+  joinedCommunities = [],
   placeholder = "What's happening?",
   submitLabel = "Post",
   onSuccess,
@@ -47,6 +50,10 @@ const ThreadComposer = ({
 
   const [text, setText] = useState("");
   const [selectedImages, setSelectedImages] = useState<SelectedImage[]>([]);
+  const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(
+    communityId ?? null,
+  );
+  const [isCommunityPickerOpen, setIsCommunityPickerOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -64,6 +71,11 @@ const ThreadComposer = ({
       selectedImages.forEach((item) => URL.revokeObjectURL(item.previewUrl));
     };
   }, [selectedImages]);
+
+  const canTagCommunity = !communityId && joinedCommunities.length > 0;
+  const selectedCommunity = joinedCommunities.find(
+    (community) => community.id === selectedCommunityId,
+  );
 
   const handleImageSelect = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
@@ -176,8 +188,9 @@ const ThreadComposer = ({
         quotedThreadId?: string;
       } = { text, media };
 
-      if (communityId) {
-        payload.communityId = communityId;
+      const targetCommunityId = communityId ?? selectedCommunityId ?? undefined;
+      if (targetCommunityId) {
+        payload.communityId = targetCommunityId;
       }
 
       if (quotedThreadId) {
@@ -199,6 +212,10 @@ const ThreadComposer = ({
       selectedImages.forEach((item) => URL.revokeObjectURL(item.previewUrl));
       setSelectedImages([]);
       setText("");
+      if (!communityId) {
+        setSelectedCommunityId(null);
+      }
+      setIsCommunityPickerOpen(false);
       toast.success(
         quotedThreadId
           ? "Quote created successfully."
@@ -220,6 +237,66 @@ const ThreadComposer = ({
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="flex flex-col gap-3">
+      {canTagCommunity && (
+        <div className="relative flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsCommunityPickerOpen((prev) => !prev)}
+            disabled={isSubmitting}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-dark-4 bg-dark-3 px-3 py-1 text-subtle-medium text-light-2 transition hover:bg-dark-4 hover:text-light-1 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+            <span>Tag community</span>
+          </button>
+
+          {selectedCommunity && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary-500/20 px-3 py-1 text-subtle-medium text-light-1">
+              {selectedCommunity.name}
+              <button
+                type="button"
+                aria-label="Remove community tag"
+                onClick={() => setSelectedCommunityId(null)}
+                disabled={isSubmitting}
+                className="ml-0.5 cursor-pointer text-light-2 hover:text-white disabled:opacity-50"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            </span>
+          )}
+
+          {isCommunityPickerOpen && (
+            <div
+              role="listbox"
+              aria-label="Joined communities"
+              className="absolute top-8 left-0 z-20 max-h-48 w-60 overflow-y-auto rounded-xl border border-dark-4 bg-dark-2 p-1 shadow-lg"
+            >
+              {joinedCommunities.map((community) => {
+                const isSelected = community.id === selectedCommunityId;
+                return (
+                  <button
+                    key={community.id}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      setSelectedCommunityId(community.id);
+                      setIsCommunityPickerOpen(false);
+                    }}
+                    className={`block w-full cursor-pointer rounded-lg px-3 py-2 text-left text-small-regular transition ${
+                      isSelected
+                        ? "bg-primary-500 text-white"
+                        : "text-light-1 hover:bg-dark-3"
+                    }`}
+                  >
+                    {community.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="relative">
         <Textarea
           ref={textareaRef}

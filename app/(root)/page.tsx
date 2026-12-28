@@ -1,8 +1,9 @@
 import { currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 
-import ThreadComposer from "@/components/forms/ThreadComposer";
+import HomeComposerTrigger from "@/components/threads/HomeComposerTrigger";
 import InfiniteThreadFeed from "@/components/threads/InfiniteThreadFeed";
+import { getJoinedCommunitiesByUserId } from "@/database/actions/community-membership.actions";
 import { getPaginatedFeedThreads } from "@/database/actions/thread.actions";
 import { getUserByClerkId } from "@/database/actions/user.actions";
 import { buildThreadCardData } from "@/lib/utils/thread.utils";
@@ -22,20 +23,25 @@ export default async function Home() {
     redirect("/onboarding");
   }
 
-  const { threads, nextCursor, hasMore } = await getPaginatedFeedThreads({
-    limit: INITIAL_FEED_LIMIT,
-    excludeAuthorId: user._id,
-  });
+  const [{ threads, nextCursor, hasMore }, joinedCommunities] =
+    await Promise.all([
+      getPaginatedFeedThreads({
+        limit: INITIAL_FEED_LIMIT,
+        excludeAuthorId: user._id,
+      }),
+      getJoinedCommunitiesByUserId(user._id),
+    ]);
 
   const feedThreads = await buildThreadCardData(threads, user._id);
 
   return (
     <section>
-      <h1 className="head-text text-left">Home</h1>
-
-      <div className="mt-6 border-b border-dark-4 pb-6">
-        <ThreadComposer />
-      </div>
+      <HomeComposerTrigger
+        authorId={String(user._id)}
+        authorUsername={user.username}
+        authorImage={user.image || ""}
+        joinedCommunities={joinedCommunities}
+      />
 
       <InfiniteThreadFeed
         initialThreads={feedThreads}
