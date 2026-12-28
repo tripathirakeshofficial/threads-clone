@@ -22,18 +22,20 @@ const ConversationsPage = async () => {
   ]);
 
   return (
-    <section className="custom-scrollbar h-[calc(100vh-8rem)] w-full min-w-0 overflow-x-auto overflow-y-hidden rounded-xl border border-dark-4 bg-dark-2">
-      <div className="flex h-full min-w-[780px] 2xl:min-w-0">
-        <ConversationList
-          inboxConversations={inboxPage.conversations}
-          requestConversations={requestsPage.conversations}
-          initialInboxCursor={inboxPage.nextCursor}
-          initialInboxHasMore={inboxPage.hasMore}
-          initialRequestsCursor={requestsPage.nextCursor}
-          initialRequestsHasMore={requestsPage.hasMore}
-        />
+    <section className="h-[calc(100dvh-13rem)] w-full min-w-0 overflow-hidden rounded-xl border border-dark-4 bg-dark-2 md:h-[calc(100vh-8rem)]">
+      <div className="flex h-full w-full min-w-0">
+        <div className="h-full w-full min-w-0 xl:w-72 xl:shrink-0 2xl:w-80">
+          <ConversationList
+            inboxConversations={inboxPage.conversations}
+            requestConversations={requestsPage.conversations}
+            initialInboxCursor={inboxPage.nextCursor}
+            initialInboxHasMore={inboxPage.hasMore}
+            initialRequestsCursor={requestsPage.nextCursor}
+            initialRequestsHasMore={requestsPage.hasMore}
+          />
+        </div>
 
-        <div className="flex h-full min-w-[480px] flex-1 flex-col items-center justify-center bg-dark-1 p-8 text-center 2xl:min-w-0">
+        <div className="hidden h-full min-w-0 flex-1 flex-col items-center justify-center bg-dark-1 p-8 text-center xl:flex">
           <p className="text-base-semibold text-light-1">Your conversations</p>
           <p className="mt-1 max-w-sm text-small-regular text-gray-500">
             Select a conversation from the inbox or requests tab, or open a

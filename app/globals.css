@@ -133,6 +133,13 @@
   ::file-selector-button {
     border-color: var(--color-gray-200, currentcolor);
   }
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+  }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]) {
     cursor: pointer;
@@ -251,37 +258,11 @@
 }
 
 @utility custom-scrollbar {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 
   &::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  &::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  &::-webkit-scrollbar-thumb {
-    background: rgba(100, 116, 139, 0.35);
-    border-radius: 9999px;
-  }
-
-  &::-webkit-scrollbar-thumb:hover {
-    background: rgba(100, 116, 139, 0.6);
-  }
-}
-
-.dark .custom-scrollbar {
-  scrollbar-color: rgba(120, 120, 163, 0.35) transparent;
-
-  &::-webkit-scrollbar-thumb {
-    background: rgba(120, 120, 163, 0.35);
-  }
-
-  &::-webkit-scrollbar-thumb:hover {
-    background: rgba(120, 120, 163, 0.6);
+    display: none;
   }
 }
 

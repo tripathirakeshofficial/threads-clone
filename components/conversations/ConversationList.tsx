@@ -198,7 +198,7 @@ const ConversationList = ({
   };
 
   return (
-    <aside className="flex h-full w-[300px] shrink-0 flex-col border-r border-dark-4 bg-dark-2">
+    <aside className="flex h-full w-full min-w-0 flex-col border-dark-4 bg-dark-2 xl:border-r">
       <div className="border-b border-dark-4 p-4">
         <div className="flex items-center justify-between gap-2">
           <h1 className="heading3-bold text-light-1">Conversations</h1>
