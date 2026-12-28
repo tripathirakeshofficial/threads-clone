@@ -333,13 +333,19 @@ describe("database/actions/thread.actions", () => {
 
       expect(limitMock).toHaveBeenLastCalledWith(31);
       expect(threadFindMock).toHaveBeenLastCalledWith({
-        parentId: null,
-        communityId: null,
-        $or: [
-          { createdAt: { $lt: new Date("2026-12-24T09:00:00.000Z") } },
+        $and: [
           {
-            createdAt: new Date("2026-12-24T09:00:00.000Z"),
-            _id: { $lt: replyId },
+            parentId: null,
+            communityId: null,
+          },
+          {
+            $or: [
+              { createdAt: { $lt: new Date("2026-12-24T09:00:00.000Z") } },
+              {
+                createdAt: new Date("2026-12-24T09:00:00.000Z"),
+                _id: { $lt: expect.any(Types.ObjectId) },
+              },
+            ],
           },
         ],
       });

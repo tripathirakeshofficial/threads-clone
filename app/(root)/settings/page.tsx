@@ -2,42 +2,27 @@ import { auth } from "@clerk/nextjs/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import AccountSettingsCard from "@/components/settings/AccountSettingsCard";
 import AppearanceSettingsCard from "@/components/settings/AppearanceSettingsCard";
+import ContentSettingsCard from "@/components/settings/ContentSettingsCard";
 import InteractionControlsCard from "@/components/settings/InteractionControlsCard";
+import NotificationsSettingsCard from "@/components/settings/NotificationsSettingsCard";
 import PrivacySettingsCard from "@/components/settings/PrivacySettingsCard";
 import SettingsSectionTabs from "@/components/settings/SettingsSectionTabs";
 import { getFollowState } from "@/database/actions/follow.actions";
-import { getUserInteractionControls } from "@/database/actions/settings.actions";
-import { getUserByClerkId } from "@/database/actions/user.actions";
 import {
-  parseSettingsSection,
-  type SettingsSection,
-} from "@/lib/validations/settings";
+  DEFAULT_CONTENT_PREFERENCES,
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  getUserContentPreferences,
+  getUserInteractionControls,
+  getUserNotificationPreferences,
+} from "@/database/actions/settings.actions";
+import { getUserByClerkId } from "@/database/actions/user.actions";
+import { parseSettingsSection } from "@/lib/validations/settings";
 
 interface SettingsPageProps {
   searchParams?: Promise<{ section?: string }>;
 }
-
-const UPCOMING_SECTION_COPY: Record<
-  Exclude<SettingsSection, "privacy" | "appearance">,
-  { title: string; description: string }
-> = {
-  notifications: {
-    title: "Notification preferences",
-    description:
-      "Pause notifications or customize activity alerts for follows, likes, replies, mentions, and communities. Coming in Phase 2.",
-  },
-  content: {
-    title: "Content preferences",
-    description:
-      "Choose your default home feed and manage hidden words to filter replies and threads. Coming in Phase 3.",
-  },
-  account: {
-    title: "Account & security",
-    description:
-      "Manage security sessions, deactivate your profile, or permanently delete your account. Coming in Phase 5.",
-  },
-};
 
 export default async function SettingsPage({
   searchParams,
@@ -58,9 +43,20 @@ export default async function SettingsPage({
   const activeSection = parseSettingsSection(resolvedSearchParams?.section);
 
   const currentUserId = String(user._id);
-  const [followState, interactionControls] = await Promise.all([
+  const [
+    followState,
+    interactionControls,
+    notificationPreferences,
+    contentPreferences,
+  ] = await Promise.all([
     getFollowState(currentUserId, currentUserId),
     getUserInteractionControls(currentUserId),
+    activeSection === "notifications"
+      ? getUserNotificationPreferences(currentUserId)
+      : Promise.resolve(null),
+    activeSection === "content"
+      ? getUserContentPreferences(currentUserId)
+      : Promise.resolve(null),
   ]);
 
   return (
@@ -116,20 +112,29 @@ export default async function SettingsPage({
         </div>
       )}
 
-      {activeSection === "appearance" && <AppearanceSettingsCard />}
-
-      {(activeSection === "notifications" ||
-        activeSection === "content" ||
-        activeSection === "account") && (
-        <section className="rounded-2xl border border-dark-4 bg-dark-2 p-6 space-y-2">
-          <h2 className="text-body-semibold text-light-1">
-            {UPCOMING_SECTION_COPY[activeSection].title}
-          </h2>
-          <p className="text-small-regular text-gray-500">
-            {UPCOMING_SECTION_COPY[activeSection].description}
-          </p>
-        </section>
+      {activeSection === "notifications" && (
+        <NotificationsSettingsCard
+          initialPreferences={
+            notificationPreferences ?? DEFAULT_NOTIFICATION_PREFERENCES
+          }
+        />
       )}
+
+      {activeSection === "content" && (
+        <ContentSettingsCard
+          initialPreferences={contentPreferences ?? DEFAULT_CONTENT_PREFERENCES}
+        />
+      )}
+
+      {activeSection === "account" && (
+        <AccountSettingsCard
+          username={user.username}
+          name={user.name}
+          clerkId={user.clerkId}
+        />
+      )}
+
+      {activeSection === "appearance" && <AppearanceSettingsCard />}
     </section>
   );
 }

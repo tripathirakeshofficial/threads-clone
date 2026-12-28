@@ -1,4 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -219,5 +225,43 @@ describe("components/threads/InfiniteThreadFeed", () => {
       expect(fetchMoreFeedThreadsMock).toHaveBeenCalledTimes(1);
       expect(disconnectMock).toHaveBeenCalled();
     });
+  });
+
+  it("blurs media threads when hideSensitiveMedia is enabled and toggles reveal/hide", () => {
+    const withMedia = {
+      ...makeThread("m1", "Photo thread"),
+      media: [
+        {
+          key: "media_1",
+          url: "https://example.com/photo.jpg",
+          type: "image" as const,
+        },
+      ],
+    };
+    const withoutMedia = makeThread("t1", "Text only");
+
+    render(
+      <InfiniteThreadFeed
+        initialThreads={[withMedia, withoutMedia]}
+        initialNextCursor={null}
+        initialHasMore={false}
+        hideSensitiveMedia={true}
+      />,
+    );
+
+    const revealButton = screen.getByRole("button", {
+      name: /show sensitive media/i,
+    });
+    expect(revealButton.parentElement).toHaveClass("inset-0");
+
+    fireEvent.click(revealButton);
+
+    const hideButton = screen.getByRole("button", { name: /hide media/i });
+    expect(hideButton.parentElement).not.toHaveClass("inset-0");
+
+    fireEvent.click(hideButton);
+    expect(
+      screen.getByRole("button", { name: /show sensitive media/i }),
+    ).toBeInTheDocument();
   });
 });

@@ -7,20 +7,30 @@ const {
   getUserByClerkIdMock,
   getFollowStateMock,
   getUserInteractionControlsMock,
+  getUserNotificationPreferencesMock,
+  getUserContentPreferencesMock,
   settingsSectionTabsMock,
   privacySettingsCardMock,
   appearanceSettingsCardMock,
   interactionControlsCardMock,
+  notificationsSettingsCardMock,
+  contentSettingsCardMock,
+  accountSettingsCardMock,
 } = vi.hoisted(() => ({
   authMock: vi.fn(),
   redirectMock: vi.fn(),
   getUserByClerkIdMock: vi.fn(),
   getFollowStateMock: vi.fn(),
   getUserInteractionControlsMock: vi.fn(),
+  getUserNotificationPreferencesMock: vi.fn(),
+  getUserContentPreferencesMock: vi.fn(),
   settingsSectionTabsMock: vi.fn(),
   privacySettingsCardMock: vi.fn(),
   appearanceSettingsCardMock: vi.fn(),
   interactionControlsCardMock: vi.fn(),
+  notificationsSettingsCardMock: vi.fn(),
+  contentSettingsCardMock: vi.fn(),
+  accountSettingsCardMock: vi.fn(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({
@@ -57,6 +67,8 @@ vi.mock("@/database/actions/follow.actions", () => ({
 
 vi.mock("@/database/actions/settings.actions", () => ({
   getUserInteractionControls: getUserInteractionControlsMock,
+  getUserNotificationPreferences: getUserNotificationPreferencesMock,
+  getUserContentPreferences: getUserContentPreferencesMock,
 }));
 
 vi.mock("@/components/settings/SettingsSectionTabs", () => ({
@@ -73,6 +85,18 @@ vi.mock("@/components/settings/AppearanceSettingsCard", () => ({
 
 vi.mock("@/components/settings/InteractionControlsCard", () => ({
   default: interactionControlsCardMock,
+}));
+
+vi.mock("@/components/settings/NotificationsSettingsCard", () => ({
+  default: notificationsSettingsCardMock,
+}));
+
+vi.mock("@/components/settings/ContentSettingsCard", () => ({
+  default: contentSettingsCardMock,
+}));
+
+vi.mock("@/components/settings/AccountSettingsCard", () => ({
+  default: accountSettingsCardMock,
 }));
 
 import SettingsPage from "@/app/(root)/settings/page";
@@ -96,12 +120,37 @@ describe("app/(root)/settings/page", () => {
     interactionControlsCardMock.mockImplementation(() => (
       <div data-testid="interaction-controls-card" />
     ));
+    notificationsSettingsCardMock.mockImplementation(() => (
+      <div data-testid="notifications-settings-card" />
+    ));
+    contentSettingsCardMock.mockImplementation(() => (
+      <div data-testid="content-settings-card" />
+    ));
+    accountSettingsCardMock.mockImplementation(() => (
+      <div data-testid="account-settings-card" />
+    ));
+    getUserNotificationPreferencesMock.mockResolvedValue({
+      pauseAll: false,
+      follows: true,
+      followRequests: true,
+      likes: true,
+      replies: true,
+      mentions: true,
+      communities: true,
+      messages: true,
+    });
+    getUserContentPreferencesMock.mockResolvedValue({
+      defaultFeed: "for_you",
+      hideSensitiveMedia: false,
+      hiddenWords: [],
+    });
   });
 
   const mockAuthenticatedUser = (isPrivate = false) => {
     authMock.mockResolvedValueOnce({ userId: "clerk_1" });
     getUserByClerkIdMock.mockResolvedValueOnce({
       _id: "user_1",
+      name: "Alice Dev",
       username: "alice_dev",
       isPrivate,
     });
@@ -170,6 +219,7 @@ describe("app/(root)/settings/page", () => {
     authMock.mockResolvedValueOnce({ userId: "clerk_1" });
     getUserByClerkIdMock.mockResolvedValueOnce({
       _id: "user_1",
+      name: "Alice Dev",
       username: "alice_dev",
       isPrivate: false,
     });
@@ -205,8 +255,17 @@ describe("app/(root)/settings/page", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("renders placeholder section copy for notifications, content, and account", async () => {
-    for (const section of ["notifications", "content", "account"] as const) {
+  it("renders the matching section cards for notifications, content, and account", async () => {
+    const cases = [
+      {
+        section: "notifications" as const,
+        testId: "notifications-settings-card",
+      },
+      { section: "content" as const, testId: "content-settings-card" },
+      { section: "account" as const, testId: "account-settings-card" },
+    ];
+
+    for (const { section, testId } of cases) {
       mockAuthenticatedUser(false);
 
       const { unmount } = render(
@@ -215,6 +274,7 @@ describe("app/(root)/settings/page", () => {
         }),
       );
 
+      expect(screen.getByTestId(testId)).toBeInTheDocument();
       expect(
         screen.queryByTestId("privacy-settings-card"),
       ).not.toBeInTheDocument();

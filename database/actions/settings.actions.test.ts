@@ -47,8 +47,12 @@ vi.mock("@/database/models/follow.model", () => ({
 import {
   canUserReplyToThread,
   filterAllowedMentions,
+  getUserContentPreferences,
   getUserInteractionControls,
+  getUserNotificationPreferences,
+  updateUserContentPreferences,
   updateUserInteractionControls,
+  updateUserNotificationPreferences,
 } from "@/database/actions/settings.actions";
 
 describe("database/actions/settings.actions", () => {
@@ -159,6 +163,230 @@ describe("database/actions/settings.actions", () => {
         allowMentions: "everyone",
         defaultReplyAudience: "following",
         hideCounts: false,
+      });
+    });
+  });
+
+  describe("getUserNotificationPreferences", () => {
+    it("returns null when the user does not exist", async () => {
+      userLeanMock.mockResolvedValueOnce(null);
+
+      const result = await getUserNotificationPreferences(userId.toString());
+
+      expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
+      expect(userFindByIdMock).toHaveBeenCalledWith(userId);
+      expect(userSelectMock).toHaveBeenCalledWith("notificationPreferences");
+      expect(result).toBeNull();
+    });
+
+    it("returns normalized defaults when notificationPreferences is missing", async () => {
+      userLeanMock.mockResolvedValueOnce({});
+
+      const result = await getUserNotificationPreferences(userId);
+
+      expect(result).toEqual({
+        pauseAll: false,
+        follows: true,
+        followRequests: true,
+        likes: true,
+        replies: true,
+        mentions: true,
+        communities: true,
+        messages: true,
+      });
+    });
+
+    it("returns stored notification preference values", async () => {
+      userLeanMock.mockResolvedValueOnce({
+        notificationPreferences: {
+          pauseAll: true,
+          follows: false,
+          followRequests: true,
+          likes: false,
+          replies: true,
+          mentions: false,
+          communities: false,
+          messages: true,
+        },
+      });
+
+      const result = await getUserNotificationPreferences(userId);
+
+      expect(result).toEqual({
+        pauseAll: true,
+        follows: false,
+        followRequests: true,
+        likes: false,
+        replies: true,
+        mentions: false,
+        communities: false,
+        messages: true,
+      });
+    });
+  });
+
+  describe("updateUserNotificationPreferences", () => {
+    it("returns null when the user does not exist", async () => {
+      userLeanMock.mockResolvedValueOnce(null);
+
+      const result = await updateUserNotificationPreferences(userId, {
+        pauseAll: true,
+      });
+
+      expect(userFindByIdAndUpdateMock).toHaveBeenCalledWith(
+        userId,
+        { $set: { "notificationPreferences.pauseAll": true } },
+        { new: true, runValidators: true },
+      );
+      expect(result).toBeNull();
+    });
+
+    it("updates all provided notification preference fields and returns normalized state", async () => {
+      userLeanMock.mockResolvedValueOnce({
+        notificationPreferences: {
+          pauseAll: false,
+          follows: false,
+          followRequests: false,
+          likes: false,
+          replies: false,
+          mentions: false,
+          communities: false,
+          messages: false,
+        },
+      });
+
+      const result = await updateUserNotificationPreferences(
+        userId.toString(),
+        {
+          pauseAll: false,
+          follows: false,
+          followRequests: false,
+          likes: false,
+          replies: false,
+          mentions: false,
+          communities: false,
+          messages: false,
+        },
+      );
+
+      expect(userFindByIdAndUpdateMock).toHaveBeenCalledWith(
+        userId,
+        {
+          $set: {
+            "notificationPreferences.pauseAll": false,
+            "notificationPreferences.follows": false,
+            "notificationPreferences.followRequests": false,
+            "notificationPreferences.likes": false,
+            "notificationPreferences.replies": false,
+            "notificationPreferences.mentions": false,
+            "notificationPreferences.communities": false,
+            "notificationPreferences.messages": false,
+          },
+        },
+        { new: true, runValidators: true },
+      );
+      expect(result).toEqual({
+        pauseAll: false,
+        follows: false,
+        followRequests: false,
+        likes: false,
+        replies: false,
+        mentions: false,
+        communities: false,
+        messages: false,
+      });
+    });
+  });
+
+  describe("getUserContentPreferences", () => {
+    it("returns null when the user does not exist", async () => {
+      userLeanMock.mockResolvedValueOnce(null);
+
+      const result = await getUserContentPreferences(userId.toString());
+
+      expect(connectToDatabaseMock).toHaveBeenCalledTimes(1);
+      expect(userFindByIdMock).toHaveBeenCalledWith(userId);
+      expect(userSelectMock).toHaveBeenCalledWith("contentPreferences");
+      expect(result).toBeNull();
+    });
+
+    it("returns normalized defaults when contentPreferences is missing", async () => {
+      userLeanMock.mockResolvedValueOnce({});
+
+      const result = await getUserContentPreferences(userId);
+
+      expect(result).toEqual({
+        defaultFeed: "for_you",
+        hideSensitiveMedia: false,
+        hiddenWords: [],
+      });
+    });
+
+    it("returns stored content preferences", async () => {
+      userLeanMock.mockResolvedValueOnce({
+        contentPreferences: {
+          defaultFeed: "following",
+          hideSensitiveMedia: true,
+          hiddenWords: ["spoiler", "crypto"],
+        },
+      });
+
+      const result = await getUserContentPreferences(userId);
+
+      expect(result).toEqual({
+        defaultFeed: "following",
+        hideSensitiveMedia: true,
+        hiddenWords: ["spoiler", "crypto"],
+      });
+    });
+  });
+
+  describe("updateUserContentPreferences", () => {
+    it("returns null when the user does not exist", async () => {
+      userLeanMock.mockResolvedValueOnce(null);
+
+      const result = await updateUserContentPreferences(userId, {
+        defaultFeed: "following",
+      });
+
+      expect(userFindByIdAndUpdateMock).toHaveBeenCalledWith(
+        userId,
+        { $set: { "contentPreferences.defaultFeed": "following" } },
+        { new: true, runValidators: true },
+      );
+      expect(result).toBeNull();
+    });
+
+    it("updates provided content preference fields and returns normalized state", async () => {
+      userLeanMock.mockResolvedValueOnce({
+        contentPreferences: {
+          defaultFeed: "following",
+          hideSensitiveMedia: true,
+          hiddenWords: ["spoiler"],
+        },
+      });
+
+      const result = await updateUserContentPreferences(userId.toString(), {
+        defaultFeed: "following",
+        hideSensitiveMedia: true,
+        hiddenWords: ["spoiler"],
+      });
+
+      expect(userFindByIdAndUpdateMock).toHaveBeenCalledWith(
+        userId,
+        {
+          $set: {
+            "contentPreferences.defaultFeed": "following",
+            "contentPreferences.hideSensitiveMedia": true,
+            "contentPreferences.hiddenWords": ["spoiler"],
+          },
+        },
+        { new: true, runValidators: true },
+      );
+      expect(result).toEqual({
+        defaultFeed: "following",
+        hideSensitiveMedia: true,
+        hiddenWords: ["spoiler"],
       });
     });
   });
