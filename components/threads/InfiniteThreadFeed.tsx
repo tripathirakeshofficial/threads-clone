@@ -20,6 +20,7 @@ interface InfiniteThreadFeedProps {
   communityId?: string;
   canDelete?: boolean;
   emptyMessage?: string;
+  hideSensitiveMedia?: boolean;
 }
 
 const InfiniteThreadFeed = ({
@@ -30,6 +31,7 @@ const InfiniteThreadFeed = ({
   communityId,
   canDelete,
   emptyMessage = "No threads yet. Be the first to post!",
+  hideSensitiveMedia = false,
 }: InfiniteThreadFeedProps) => {
   const [threads, setThreads] = useState<FeedThreadItem[]>(initialThreads);
   const [nextCursor, setNextCursor] = useState<FeedCursor | null>(
@@ -37,6 +39,7 @@ const InfiniteThreadFeed = ({
   );
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [isLoading, setIsLoading] = useState(false);
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const isFetchingRef = useRef(false);
@@ -97,20 +100,57 @@ const InfiniteThreadFeed = ({
     return () => observer.disconnect();
   }, [hasMore, loadMore]);
 
+  const toggleReveal = (threadId: string) => {
+    setRevealedIds((prev) => ({ ...prev, [threadId]: !prev[threadId] }));
+  };
+
   if (threads.length === 0) {
     return <p className="no-result py-10">{emptyMessage}</p>;
   }
 
   return (
     <div className="mt-1 flex flex-col">
-      {threads.map((thread) => (
-        <ThreadCard
-          key={thread.id}
-          {...thread}
-          canDelete={canDelete}
-          showCommunityTag={!communityId}
-        />
-      ))}
+      {threads.map((thread) => {
+        const hasMedia = Boolean(thread.media && thread.media.length > 0);
+        const shouldBlur =
+          hideSensitiveMedia && hasMedia && !revealedIds[thread.id];
+
+        return (
+          <div key={thread.id} className="relative">
+            <div
+              className={
+                shouldBlur
+                  ? "blur-xl select-none pointer-events-none transition duration-200"
+                  : "transition duration-200"
+              }
+            >
+              <ThreadCard
+                {...thread}
+                canDelete={canDelete}
+                showCommunityTag={!communityId}
+              />
+            </div>
+
+            {hideSensitiveMedia && hasMedia && (
+              <div
+                className={
+                  shouldBlur
+                    ? "absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-xl bg-dark-1/70 p-4 text-center backdrop-blur-sm"
+                    : "flex justify-end px-4 pb-2"
+                }
+              >
+                <button
+                  type="button"
+                  onClick={() => toggleReveal(thread.id)}
+                  className="rounded-full border border-dark-4 bg-dark-2 px-3 py-1 text-subtle-semibold text-light-1 transition-colors hover:bg-dark-3"
+                >
+                  {shouldBlur ? "Show sensitive media" : "Hide media"}
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
 
       {hasMore && (
         <div

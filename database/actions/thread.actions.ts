@@ -83,6 +83,9 @@ export interface PaginatedFeedResult {
   hasMore: boolean;
 }
 
+const escapeRegex = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 // Identify duplicate-key errors specifically affecting the public ID.
 function isPublicIdDuplicateError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) {
@@ -196,17 +199,39 @@ export async function getPaginatedFeedThreads(options?: {
   limit?: number;
   cursor?: FeedCursor | null;
   excludeAuthorId?: Types.ObjectId | null;
+  authorIds?: Types.ObjectId[] | null;
+  hiddenWords?: string[] | null;
 }): Promise<PaginatedFeedResult> {
   await connectToDatabase();
 
-  const limit = Math.min(Math.max(options?.limit ?? 10, 1), 30);
-  const filter: Record<string, unknown> = {
-    parentId: null,
-    communityId: null,
-  };
+  if (options?.authorIds && options.authorIds.length === 0) {
+    return { threads: [], nextCursor: null, hasMore: false };
+  }
 
-  if (options?.excludeAuthorId) {
-    filter.author = { $ne: options.excludeAuthorId };
+  const limit = Math.min(Math.max(options?.limit ?? 10, 1), 30);
+  const andConditions: Record<string, unknown>[] = [
+    { parentId: null, communityId: null },
+  ];
+
+  if (options?.authorIds && options.authorIds.length > 0) {
+    andConditions.push({ author: { $in: options.authorIds } });
+  } else if (options?.excludeAuthorId) {
+    andConditions.push({ author: { $ne: options.excludeAuthorId } });
+  }
+
+  const normalizedHiddenWords = Array.from(
+    new Set(
+      (options?.hiddenWords ?? [])
+        .map((w) => w.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  );
+
+  if (normalizedHiddenWords.length > 0) {
+    const patterns = normalizedHiddenWords.map(
+      (w) => new RegExp(escapeRegex(w), "i"),
+    );
+    andConditions.push({ text: { $not: { $in: patterns } } });
   }
 
   if (options?.cursor) {
@@ -216,12 +241,17 @@ export async function getPaginatedFeedThreads(options?: {
 
     if (isValidDate && isValidId) {
       const cursorObjectId = new Types.ObjectId(options.cursor.id);
-      filter.$or = [
-        { createdAt: { $lt: cursorDate } },
-        { createdAt: cursorDate, _id: { $lt: cursorObjectId } },
-      ];
+      andConditions.push({
+        $or: [
+          { createdAt: { $lt: cursorDate } },
+          { createdAt: cursorDate, _id: { $lt: cursorObjectId } },
+        ],
+      });
     }
   }
+
+  const filter =
+    andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
 
   const rows = await Thread.find(filter)
     .sort({ createdAt: -1, _id: -1 })

@@ -20,7 +20,10 @@ describe("proxy", () => {
     const proxyModule = await import("@/proxy");
 
     expect(clerkMiddlewareMock).toHaveBeenCalledTimes(1);
-    expect(clerkMiddlewareMock).toHaveBeenCalledWith();
+    expect(clerkMiddlewareMock).toHaveBeenCalledWith(expect.any(Function), {
+      signInUrl: "/sign-in",
+      signUpUrl: "/sign-up",
+    });
     expect(proxyModule.default).toBe(middlewareHandlerMock);
     expect(proxyModule.config).toEqual({
       matcher: ["/((?!.*\\..*|_next).*)", "/", "/(api|trpc)(.*)"],

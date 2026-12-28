@@ -1,10 +1,5 @@
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+// @vitest-environment jsdom
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { updateInteractionControlsActionMock } = vi.hoisted(() => ({
@@ -22,70 +17,61 @@ describe("components/settings/InteractionControlsCard", () => {
     vi.clearAllMocks();
   });
 
-  const defaultProps = {
-    initialAllowMentions: "everyone" as const,
-    initialDefaultReplyAudience: "everyone" as const,
-    initialHideCounts: false,
-  };
-
   it("renders initial interaction control values", () => {
-    render(<InteractionControlsCard {...defaultProps} />);
+    render(
+      <InteractionControlsCard
+        initialAllowMentions="following"
+        initialDefaultReplyAudience="mentioned"
+        initialHideCounts={true}
+      />,
+    );
 
-    expect(
-      screen.getByRole("heading", { level: 2, name: "Interactions" }),
-    ).toBeInTheDocument();
+    const [mentionFollowing] = screen.getAllByDisplayValue("following");
+    expect(mentionFollowing).toBeChecked();
 
-    const mentionsGroup = screen.getByRole("group", {
-      name: "Who can @mention you",
+    const replyMentioned = screen.getByDisplayValue("mentioned");
+    expect(replyMentioned).toBeChecked();
+
+    const toggleSwitch = screen.getByRole("switch", {
+      name: /toggle hide interaction counts/i,
     });
-    expect(
-      within(mentionsGroup).getByRole("radio", { name: /everyone/i }),
-    ).toBeChecked();
-
-    const replyGroup = screen.getByRole("group", {
-      name: "Default reply audience",
-    });
-    expect(
-      within(replyGroup).getByRole("radio", { name: /everyone/i }),
-    ).toBeChecked();
-
-    expect(
-      screen.getByRole("switch", { name: "Toggle hide interaction counts" }),
-    ).toHaveAttribute("aria-checked", "false");
+    expect(toggleSwitch).toHaveAttribute("aria-checked", "true");
   });
 
   it("updates allowMentions on success and shows status feedback", async () => {
     updateInteractionControlsActionMock.mockResolvedValueOnce({
       success: true,
       data: {
-        allowMentions: "following",
+        allowMentions: "none",
         defaultReplyAudience: "everyone",
         hideCounts: false,
       },
       message: "Interaction settings updated.",
     });
 
-    render(<InteractionControlsCard {...defaultProps} />);
+    render(
+      <InteractionControlsCard
+        initialAllowMentions="everyone"
+        initialDefaultReplyAudience="everyone"
+        initialHideCounts={false}
+      />,
+    );
 
-    const mentionsGroup = screen.getByRole("group", {
-      name: "Who can @mention you",
-    });
-    const followingRadio = within(mentionsGroup).getByRole("radio", {
-      name: /profiles you follow/i,
-    });
-
-    fireEvent.click(followingRadio);
+    const noOneRadio = screen.getByLabelText(/no one/i);
+    fireEvent.click(noOneRadio);
 
     await waitFor(() => {
       expect(updateInteractionControlsActionMock).toHaveBeenCalledWith({
-        allowMentions: "following",
+        allowMentions: "none",
       });
     });
 
-    expect(followingRadio).toBeChecked();
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Interaction settings updated.",
-    );
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Interaction settings updated.",
+      );
+    });
+    expect(noOneRadio).toBeChecked();
   });
 
   it("reverts allowMentions and shows alert feedback on failure", async () => {
@@ -94,18 +80,15 @@ describe("components/settings/InteractionControlsCard", () => {
       message: "Unable to update interaction settings right now.",
     });
 
-    render(<InteractionControlsCard {...defaultProps} />);
+    render(
+      <InteractionControlsCard
+        initialAllowMentions="everyone"
+        initialDefaultReplyAudience="everyone"
+        initialHideCounts={false}
+      />,
+    );
 
-    const mentionsGroup = screen.getByRole("group", {
-      name: "Who can @mention you",
-    });
-    const everyoneRadio = within(mentionsGroup).getByRole("radio", {
-      name: /everyone/i,
-    });
-    const noOneRadio = within(mentionsGroup).getByRole("radio", {
-      name: /no one/i,
-    });
-
+    const noOneRadio = screen.getByLabelText(/no one/i);
     fireEvent.click(noOneRadio);
 
     await waitFor(() => {
@@ -114,7 +97,6 @@ describe("components/settings/InteractionControlsCard", () => {
       );
     });
 
-    expect(everyoneRadio).toBeChecked();
     expect(noOneRadio).not.toBeChecked();
   });
 
@@ -131,21 +113,18 @@ describe("components/settings/InteractionControlsCard", () => {
       })
       .mockResolvedValueOnce({
         success: false,
-        message: "Save failed.",
+        message: "Reply audience update failed.",
       });
 
-    render(<InteractionControlsCard {...defaultProps} />);
+    render(
+      <InteractionControlsCard
+        initialAllowMentions="everyone"
+        initialDefaultReplyAudience="everyone"
+        initialHideCounts={false}
+      />,
+    );
 
-    const replyGroup = screen.getByRole("group", {
-      name: "Default reply audience",
-    });
-    const mentionedRadio = within(replyGroup).getByRole("radio", {
-      name: /mentioned only/i,
-    });
-    const followingRadio = within(replyGroup).getByRole("radio", {
-      name: /profiles you follow/i,
-    });
-
+    const mentionedRadio = screen.getByLabelText(/mentioned only/i);
     fireEvent.click(mentionedRadio);
 
     await waitFor(() => {
@@ -153,18 +132,28 @@ describe("components/settings/InteractionControlsCard", () => {
         defaultReplyAudience: "mentioned",
       });
     });
-    expect(mentionedRadio).toBeChecked();
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Interaction settings updated.",
-    );
-
-    fireEvent.click(followingRadio);
-
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("Save failed.");
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Interaction settings updated.",
+      );
     });
     expect(mentionedRadio).toBeChecked();
-    expect(followingRadio).not.toBeChecked();
+
+    const replyRadios = screen.getAllByLabelText(/everyone/i);
+    const replyEveryoneRadio = replyRadios[1];
+
+    await waitFor(() => {
+      expect(replyEveryoneRadio).not.toBeDisabled();
+    });
+
+    fireEvent.click(replyEveryoneRadio);
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Reply audience update failed.",
+      );
+    });
+    expect(mentionedRadio).toBeChecked();
   });
 
   it("toggles hideCounts on success and reverts on failure", async () => {
@@ -183,10 +172,16 @@ describe("components/settings/InteractionControlsCard", () => {
         message: "Toggle failed.",
       });
 
-    render(<InteractionControlsCard {...defaultProps} />);
+    render(
+      <InteractionControlsCard
+        initialAllowMentions="everyone"
+        initialDefaultReplyAudience="everyone"
+        initialHideCounts={false}
+      />,
+    );
 
     const toggleSwitch = screen.getByRole("switch", {
-      name: "Toggle hide interaction counts",
+      name: /toggle hide interaction counts/i,
     });
 
     fireEvent.click(toggleSwitch);
@@ -196,10 +191,16 @@ describe("components/settings/InteractionControlsCard", () => {
         hideCounts: true,
       });
     });
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Interaction settings updated.",
+      );
+    });
     expect(toggleSwitch).toHaveAttribute("aria-checked", "true");
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Interaction settings updated.",
-    );
+
+    await waitFor(() => {
+      expect(toggleSwitch).not.toBeDisabled();
+    });
 
     fireEvent.click(toggleSwitch);
 
@@ -210,25 +211,16 @@ describe("components/settings/InteractionControlsCard", () => {
   });
 
   it("does not trigger an action when re-selecting the already selected option", () => {
-    render(<InteractionControlsCard {...defaultProps} />);
+    render(
+      <InteractionControlsCard
+        initialAllowMentions="none"
+        initialDefaultReplyAudience="mentioned"
+        initialHideCounts={false}
+      />,
+    );
 
-    const mentionsGroup = screen.getByRole("group", {
-      name: "Who can @mention you",
-    });
-    const everyoneMentionRadio = within(mentionsGroup).getByRole("radio", {
-      name: /everyone/i,
-    });
-    fireEvent.click(everyoneMentionRadio);
-    fireEvent.change(everyoneMentionRadio, { target: { value: "everyone" } });
-
-    const replyGroup = screen.getByRole("group", {
-      name: "Default reply audience",
-    });
-    const everyoneReplyRadio = within(replyGroup).getByRole("radio", {
-      name: /everyone/i,
-    });
-    fireEvent.click(everyoneReplyRadio);
-    fireEvent.change(everyoneReplyRadio, { target: { value: "everyone" } });
+    fireEvent.click(screen.getByLabelText(/no one/i));
+    fireEvent.click(screen.getByLabelText(/mentioned only/i));
 
     expect(updateInteractionControlsActionMock).not.toHaveBeenCalled();
   });

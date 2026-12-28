@@ -6,7 +6,9 @@ import Community from "@/database/models/community.model";
 import Follow from "@/database/models/follow.model";
 import Like from "@/database/models/like.model";
 import Thread from "@/database/models/thread.model";
-import User from "@/database/models/user.model";
+import User, {
+  type INotificationPreferences,
+} from "@/database/models/user.model";
 
 export type ActivityFilter =
   | "all"
@@ -92,6 +94,32 @@ interface RawCommunityMemberLean {
   updatedAt: Date;
 }
 
+const DEFAULT_PREFS: INotificationPreferences = {
+  pauseAll: false,
+  follows: true,
+  followRequests: true,
+  likes: true,
+  replies: true,
+  mentions: true,
+  communities: true,
+  messages: true,
+};
+
+const resolvePrefs = (
+  prefs?: Partial<INotificationPreferences> | null,
+): INotificationPreferences => ({
+  pauseAll: Boolean(prefs?.pauseAll ?? DEFAULT_PREFS.pauseAll),
+  follows: Boolean(prefs?.follows ?? DEFAULT_PREFS.follows),
+  followRequests: Boolean(
+    prefs?.followRequests ?? DEFAULT_PREFS.followRequests,
+  ),
+  likes: Boolean(prefs?.likes ?? DEFAULT_PREFS.likes),
+  replies: Boolean(prefs?.replies ?? DEFAULT_PREFS.replies),
+  mentions: Boolean(prefs?.mentions ?? DEFAULT_PREFS.mentions),
+  communities: Boolean(prefs?.communities ?? DEFAULT_PREFS.communities),
+  messages: Boolean(prefs?.messages ?? DEFAULT_PREFS.messages),
+});
+
 const toObjectId = (id: string | Types.ObjectId): Types.ObjectId => {
   return id instanceof Types.ObjectId ? id : new Types.ObjectId(id);
 };
@@ -130,28 +158,48 @@ export async function getActivityFeed(
     cursorDate !== null && !Number.isNaN(cursorDate.getTime());
 
   const currentUser = await User.findById(userId)
-    .select("_id username")
-    .lean<{ _id: Types.ObjectId; username: string } | null>();
+    .select("_id username notificationPreferences")
+    .lean<{
+      _id: Types.ObjectId;
+      username: string;
+      notificationPreferences?: Partial<INotificationPreferences>;
+    } | null>();
 
   if (!currentUser) {
     return { items: [], nextCursor: null, hasMore: false };
   }
 
+  const prefs = resolvePrefs(currentUser.notificationPreferences);
+  if (prefs.pauseAll) {
+    return { items: [], nextCursor: null, hasMore: false };
+  }
+
   const timeFilter = hasValidCursor ? { createdAt: { $lt: cursorDate } } : {};
-  const includeFollows = filter === "all" || filter === "follows";
-  const includeLikes = filter === "all" || filter === "likes";
-  const includeReplies = filter === "all" || filter === "replies";
-  const includeMentions = filter === "all" || filter === "mentions";
-  const includeCommunities = filter === "all" || filter === "communities";
+  const includeFollowRequests =
+    (filter === "all" || filter === "follows") && prefs.followRequests;
+  const includeFollowAccepted =
+    (filter === "all" || filter === "follows") && prefs.follows;
+  const includeFollows = includeFollowRequests || includeFollowAccepted;
+  const includeLikes = (filter === "all" || filter === "likes") && prefs.likes;
+  const includeReplies =
+    (filter === "all" || filter === "replies") && prefs.replies;
+  const includeMentions =
+    (filter === "all" || filter === "mentions") && prefs.mentions;
+  const includeCommunities =
+    (filter === "all" || filter === "communities") && prefs.communities;
 
   const candidateLimit = limit * 2;
   const items: ActivityItem[] = [];
 
   // 1. Follow requests & accepted follows
   if (includeFollows) {
+    const allowedStatuses: Array<"pending" | "active"> = [];
+    if (includeFollowRequests) allowedStatuses.push("pending");
+    if (includeFollowAccepted) allowedStatuses.push("active");
+
     const follows = await Follow.find({
       following: userId,
-      status: { $in: ["pending", "active"] },
+      status: { $in: allowedStatuses },
       ...timeFilter,
     })
       .sort({ createdAt: -1 })
@@ -480,10 +528,17 @@ export async function getUnreadActivityCount(
 
   const userId = toObjectId(userIdInput);
   const user = await User.findById(userId)
-    .select("readActivityIds")
-    .lean<{ readActivityIds?: string[] } | null>();
+    .select("readActivityIds notificationPreferences")
+    .lean<{
+      readActivityIds?: string[];
+      notificationPreferences?: Partial<INotificationPreferences>;
+    } | null>();
 
   if (!user) {
+    return 0;
+  }
+
+  if (resolvePrefs(user.notificationPreferences).pauseAll) {
     return 0;
   }
 
