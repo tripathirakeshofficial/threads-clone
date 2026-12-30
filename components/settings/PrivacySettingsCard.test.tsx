@@ -13,49 +13,49 @@ import PrivacySettingsCard from "@/components/settings/PrivacySettingsCard";
 
 describe("components/settings/PrivacySettingsCard", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    updateAccountPrivacyActionMock.mockReset();
   });
 
   it("shows pending request warning when private and clears it after switching to public", async () => {
     updateAccountPrivacyActionMock.mockResolvedValueOnce({
       success: true,
       isPrivate: false,
-      approvedCount: 1,
+      message: "Your account is now public.",
     });
 
     render(
-      <PrivacySettingsCard initialIsPrivate={true} pendingRequestsCount={1} />,
+      <PrivacySettingsCard initialIsPrivate={true} pendingRequestsCount={3} />,
     );
 
     const toggle = screen.getByRole("switch", {
       name: "Toggle private account",
     });
     expect(toggle).toHaveAttribute("aria-checked", "true");
-    expect(
-      screen.getByText(
-        /automatically approve your 1 pending follow request\./i,
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/pending follow requests/i)).toBeInTheDocument();
 
     fireEvent.click(toggle);
 
     await waitFor(() => {
+      expect(updateAccountPrivacyActionMock).toHaveBeenCalledWith(false);
       expect(toggle).toHaveAttribute("aria-checked", "false");
-      expect(screen.getByText("Privacy settings updated.")).toBeInTheDocument();
+      expect(
+        screen.getByText("Your account is now public."),
+      ).toBeInTheDocument();
     });
-
     expect(
-      screen.queryByText(/automatically approve/i),
+      screen.queryByText(/pending follow requests/i),
     ).not.toBeInTheDocument();
   });
 
   it("switches from public to private and displays fallback error feedback on failure", async () => {
     updateAccountPrivacyActionMock
-      .mockResolvedValueOnce({ success: false })
       .mockResolvedValueOnce({
         success: true,
         isPrivate: true,
         message: "Your account is now private.",
+      })
+      .mockResolvedValueOnce({
+        success: false,
       });
 
     render(
@@ -65,21 +65,25 @@ describe("components/settings/PrivacySettingsCard", () => {
     const toggle = screen.getByRole("switch", {
       name: "Toggle private account",
     });
-    fireEvent.click(toggle);
-
-    await waitFor(() => {
-      expect(
-        screen.getByText("Unable to update privacy settings."),
-      ).toBeInTheDocument();
-    });
     expect(toggle).toHaveAttribute("aria-checked", "false");
 
     fireEvent.click(toggle);
 
     await waitFor(() => {
+      expect(updateAccountPrivacyActionMock).toHaveBeenNthCalledWith(1, true);
       expect(toggle).toHaveAttribute("aria-checked", "true");
       expect(
         screen.getByText("Your account is now private."),
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(toggle);
+
+    await waitFor(() => {
+      expect(updateAccountPrivacyActionMock).toHaveBeenNthCalledWith(2, false);
+      expect(toggle).toHaveAttribute("aria-checked", "true");
+      expect(
+        screen.getByText("Unable to update privacy settings."),
       ).toBeInTheDocument();
     });
   });

@@ -2,13 +2,13 @@
 
 A full-stack social media application inspired by Threads, built with Next.js 16, React 19, TypeScript, Tailwind CSS v4, Clerk, and MongoDB.
 
-The project focuses on building a maintainable social platform with authentication, user profiles, follow relationships, private accounts, interaction controls, notification and content preferences, account lifecycle controls, text and image threads, centralized modal thread composition with community tagging, reposts and quote threads, saved bookmarks, cursor-based infinite scrolling, nested replies, direct messaging and message requests, social interactions, an activity and notifications feed, unified search, mentions and hashtags, communities, and dark/light theming.
+The project focuses on building a maintainable social platform with authentication, user profiles, follow relationships, private accounts, interaction controls, notification and content preferences, account lifecycle controls, text and image threads, centralized modal thread composition with community tagging, reposts and quote threads, saved bookmarks, cursor-based infinite scrolling, nested replies, direct and group messaging with message requests, real-time background sync, social interactions, an activity and notifications feed, unified search, mentions and hashtags, communities, and dark/light theming.
 
 **Repository:** [threads-clone](https://github.com/tripathirakeshofficial/threads-clone)
 
 ## Current Status
 
-Authentication, user onboarding, profile editing with live username availability checks, follow relationships and private accounts, tabbed account settings (privacy, notifications, content preferences, account management, interaction controls, and appearance), dark/light mode theming, centralized modal thread creation (`CreateThreadModal` portaled to `document.body` with **Tag community** support via `getJoinedCommunitiesByUserId`, triggered from `LeftSidebar`, `Bottombar`, and `HomeComposerTrigger`), reposts and quote threads (with `QuotedThreadCard`, `QuoteThreadDialog`, and a profile **Reposts** tab), bookmarks and saved threads (`/saved`, `bookmark.actions.ts`, `InfiniteSavedFeed`), cursor-based infinite scroll for home and community feeds, public user profiles, guest profile access, thread details, nested replies (`ReplyTree`) with inline composition, ancestor breadcrumbs, and media attachments, thread and reply deletion with atomic descendant and media cleanup, direct messaging (`/conversations` and `/conversations/[conversationId]`) with inbox/requests tabs, read receipts, unsending, and deletion, like interactions, an activity feed with unread badges and inline request actions, unified search (including reply-inclusive `#hashtag` search), mentions and hashtags, communities, community threads, right-sidebar discovery widgets, and member role management are implemented.
+Authentication, user onboarding, profile editing with live username availability checks, follow relationships and private accounts, tabbed account settings (privacy, notifications, content preferences, account management, interaction controls, and appearance), dark/light mode theming, centralized modal thread creation (`CreateThreadModal` portaled to `document.body` with **Tag community** support via `getJoinedCommunitiesByUserId`, triggered from `LeftSidebar`, `Bottombar`, and `HomeComposerTrigger`), reposts and quote threads (with `QuotedThreadCard`, `QuoteThreadDialog`, and a profile **Reposts** tab), bookmarks and saved threads (`/saved`, `bookmark.actions.ts`, `InfiniteSavedFeed`), cursor-based infinite scroll for home and community feeds, public user profiles, guest profile access, thread details, nested replies (`ReplyTree`) with inline composition, ancestor breadcrumbs, and media attachments, thread and reply deletion with atomic descendant and media cleanup, direct and group messaging (`/conversations` and `/conversations/[conversationId]`) with inbox/requests tabs, group invites, delivery and read receipts, delete-for-me, unsending, and conversation deletion, live background polling sync (`useLiveSync`, `useRealtimeCounts`, `/api/realtime/sync`), like interactions, an activity feed with unread badges and inline request actions, unified search (including reply-inclusive `#hashtag` search), mentions and hashtags, communities, community threads, right-sidebar discovery widgets, and member role management are implemented.
 
 Settings Phase 2 adds persisted notification preferences (`pauseAll`, `follows`, `followRequests`, `likes`, `replies`, `mentions`, `communities`, `messages`) wired into activity feed filtering, persisted content preferences (`defaultFeed`: `for_you` | `following`, `hiddenWords`, and `hideSensitiveMedia` blurring/reveal controls in `InfiniteThreadFeed` and home feed `authorIds` filtering), and account deactivation and permanent deletion flows (`AccountSettingsCard`) with confirmation guards and Clerk sign-out. Clerk sign-in/sign-up routing in `proxy.ts` is also updated.
 
@@ -18,13 +18,13 @@ Communities support discovery, creation, editing, public and private visibility,
 
 Activity (`/activity`) aggregates follows, likes, replies, mentions, and community join requests/approvals into a filterable, cursor-paginated feed with per-item and bulk mark-as-read state, live unread badges in the left sidebar and bottom bar, inline approve/decline actions for follow and community requests, and preference-based notification filtering.
 
-Direct messaging (`/conversations` and `/conversations/[conversationId]`) supports starting conversations from profiles (`MessageButton`), inbox and message-request tabs with unread count badges, accepting or declining pending message requests, sending messages with Enter/Shift+Enter handling and character limits, unsending own messages, cursor-based older message pagination with scroll snapshot restoration, read receipts, and conversation deletion with confirmation.
+Direct and group messaging (`/conversations` and `/conversations/[conversationId]`) supports starting conversations from profiles (`MessageButton`) or a following picker (`/api/users/following`), inbox and message-request tabs with unread count badges, accepting or declining pending message requests, upgrading direct chats to group chats by adding followed accounts (with approval invites for private accounts), renaming group chats, viewing members and pending invites, leaving groups, sending messages with Enter/Shift+Enter handling and character limits, delete-for-me (with automatic empty-conversation cleanup), unsending own messages, cursor-based older message pagination with scroll snapshot restoration, per-message delivery and read receipt popovers, and conversation deletion with confirmation.
+
+Real-time background sync (`lib/realtime/syncClient.ts`, `hooks/useLiveSync.ts`, `hooks/useRealtimeCounts.ts`, `/api/realtime/sync`) keeps unread activity counts, unread conversation counts, conversation lists, and active message threads synchronized automatically.
 
 Thread, reply, profile, and community navigation use public URLs based on usernames and cryptographically generated public IDs. Both `(root)` and `(public)` layouts use a shared `2:6:2` grid shell with independent middle-column scrolling, with authenticated sidebars and the right sidebar gated to signed-in users with a database profile. Guests can view public profiles and threads, while authenticated users can compose threads from anywhere via `CreateThreadModal` (and active community members can post directly inside communities). Shared thread-detail rendering prevents duplicate implementations across public and internal routes.
 
-The repository includes an automated Vitest test suite (`node` and `jsdom` with `vmThreads` pool) covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**142 test files, 1,081 tests** passing, with **98.55% statements**, **95.28% branches**, **98.74% functions**, and **99.07% lines** across the configured scope).
-
-Development is ongoing, with real-time updates (WebSockets / SSE) planned.
+The repository includes an automated Vitest test suite (`node` and `jsdom` with `vmThreads` pool) covering routes, API endpoints, components, hooks, server actions, database actions, models, and validations (**148 test files, 1,120 tests** passing, with **98.76% statements**, **94.18% branches**, **98.53% functions**, and **99.32% lines** across the configured scope).
 
 ## Features
 
@@ -38,7 +38,8 @@ Development is ongoing, with real-time updates (WebSockets / SSE) planned.
 - Community tagging inside `ThreadComposer` (`Tag community` picker populated via `getJoinedCommunitiesByUserId` for owned and joined active communities), with inline profile composers removed in favor of the global modal.
 - Reposts and quote threads (`repost.actions.ts`, `QuoteThreadDialog`, `QuotedThreadCard`, `useThreadActions`) supporting optimistic repost/unrepost toggles on eligible public top-level threads, quoting threads, unavailable-source fallbacks, and a **Reposts** tab on `/@[username]` with ordered hydration and privacy filtering.
 - Bookmarks and saved threads (`/saved`, `bookmark.actions.ts`, `InfiniteSavedFeed`, `useThreadActions`) supporting optimistic bookmark/unbookmark toggles on threads, cursor-based infinite scrolling, and ordered hydration on the Saved feed.
-- Direct messaging and message requests (`/conversations`, `/conversations/[conversationId]`, `ConversationList`, `MessageThread`, `MessageButton`) supporting inbox and requests tabs, unread count badges, pending request accept/decline workflows, sending messages with Enter/Shift+Enter and character limits, unsending own messages, cursor-based older message pagination with scroll snapshot restoration, read receipts, and conversation deletion with confirmation.
+- Direct and group messaging (`/conversations`, `/conversations/[conversationId]`, `ConversationList`, `MessageThread`, `MessageButton`, `/api/users/following`) supporting inbox and requests tabs, unread count badges, pending request accept/decline workflows, adding followed accounts to form or expand group chats (with invite approval for private accounts), inline group renaming, member/pending-invite popovers, leaving groups, sending messages with Enter/Shift+Enter and character limits, delete-for-me with empty-conversation cleanup, unsending own messages, cursor-based older message pagination with scroll snapshot restoration, delivery and read receipt popovers, and conversation deletion with confirmation.
+- Real-time background synchronization (`/api/realtime/sync`, `useLiveSync`, `useRealtimeCounts`, `syncClient`) keeping unread activity/conversation badges, conversation lists, and open message threads up to date.
 - Activity & notifications feed (`/activity`, `ActivityFeedClient`) with category tabs (`All`, `Follows`, `Likes`, `Replies`, `Mentions`, `Communities`), cursor-based pagination, optimistic per-item and bulk mark-as-read controls, live unread badges in `LeftSidebar` and `Bottombar`, inline approve/decline actions for pending follow and community join requests, and notification preference filtering.
 - Tabbed `/settings` page (`SettingsSectionTabs`: `Privacy`, `Notifications`, `Content`, `Account`, `Appearance`) featuring account privacy toggles (`PrivacySettingsCard`), notification controls (`NotificationsSettingsCard` with `pauseAll` and category toggles), content preferences (`ContentSettingsCard` for `defaultFeed`, `hiddenWords`, and sensitive media blurring in `InfiniteThreadFeed`), account lifecycle management (`AccountSettingsCard` for deactivation and permanent `DELETE <username>` deletion with confirmation guards and Clerk sign-out), interaction controls (`InteractionControlsCard` for `@mention` permissions, default reply audience, and hiding like counts), and theme controls (`AppearanceSettingsCard`).
 - Dark and light mode theming powered by `next-themes` (`ThemeProvider`, `ThemeToggleButton` in the top bar, and appearance settings).
@@ -118,15 +119,17 @@ threads-clone/
 │   ├── (public)/            # Public 2:6:2 layout and guest profile routes
 │   ├── (root)/              # Authenticated 2:6:2 shell, feed, activity, conversations, saved, search, settings, threads, and communities
 │   ├── api/
-│   │   ├── uploadthing/     # Image upload endpoints
 │   │   ├── hashtags/search/ # Authenticated hashtag autocomplete API
+│   │   ├── realtime/sync/   # Live sync polling API for unread counts & active threads
+│   │   ├── uploadthing/     # Image upload endpoints
+│   │   ├── users/following/ # Authenticated following-accounts picker API
 │   │   └── users/search/    # Authenticated search API
 │   ├── globals.css
 │   └── layout.tsx
 ├── components/
 │   ├── activity/            # Activity feed client, filter tabs, and inline request actions
 │   ├── communities/         # Community header, directory, discovery, and dialogs
-│   ├── conversations/       # ConversationList and MessageThread
+│   ├── conversations/       # ConversationList and MessageThread (direct & group chats)
 │   ├── forms/               # Account profile, thread/reply composers (with community tagging), and community forms
 │   ├── profile/             # Edit profile modal, follow button, follow list modal, and message button
 │   ├── providers/           # ThemeProvider wrapper
@@ -140,9 +143,10 @@ threads-clone/
 │   ├── actions/             # Pure database operations, nested replies, reposts, bookmarks, messaging, activity, settings, pagination, follow, discovery, and search pipelines
 │   ├── models/              # Mongoose models (including repost.model.ts, bookmark.model.ts, conversation.model.ts, and message.model.ts)
 │   └── index.ts             # MongoDB connection helper
-├── hooks/                   # Client state hooks (search, communities, threads)
+├── hooks/                   # Client state hooks (live sync, realtime counts, search, communities, threads)
 ├── lib/
 │   ├── actions/             # Server actions (including thread.actions.ts, repost.actions.ts, bookmark.actions.ts, settings.actions.ts, and message.actions.ts)
+│   ├── realtime/            # Realtime sync client and event helpers
 │   ├── search/              # Search ranking and query helpers
 │   ├── utils/               # Shared utilities (including thread.utils.ts)
 │   ├── validations/         # Zod validation schemas
@@ -248,12 +252,12 @@ npm run test:coverage
 
 **Latest test run:**
 
-- **Test files:** 142 passed (142)
-- **Tests:** 1,081 passed (1,081)
-- **Statements:** 98.55%
-- **Branches:** 95.28%
-- **Functions:** 98.74%
-- **Lines:** 99.07%
+- **Test files:** 148 passed (148)
+- **Tests:** 1,120 passed (1,120)
+- **Statements:** 98.76%
+- **Branches:** 94.18%
+- **Functions:** 98.53%
+- **Lines:** 99.32%
 
 The remaining uncovered lines are defensive/unreachable runtime guards (such as fallback checks behind Zod validation, disabled buttons, or guaranteed map initialization). Coverage reports are generated in `text`, `html`, and `lcov` formats.
 
@@ -269,8 +273,8 @@ The application uses ten primary MongoDB models:
 - **Like:** Stores user-to-thread like relationships.
 - **Community:** Stores community metadata, visibility, rules, banner image, owner reference, and status (member counts are derived from active `CommunityMember` records plus the owner).
 - **CommunityMember:** Stores community memberships, roles (`admin`, `moderator`, `member`), and membership status (`active`, `pending`, `banned`).
-- **Conversation:** Stores direct message threads between participants, status (`active` | `pending`), request initiator metadata, and unread tracking.
-- **Message:** Stores individual messages within a conversation, sender reference, text, optional media attachments, and soft-delete (`isDeleted`) state for unsending.
+- **Conversation:** Stores direct and group message threads (`type`: `direct` | `group`, `isGroup`, `title`, `participants`, `adminIds`, `pendingParticipants`, `directKey`), status (`active` | `pending` | `declined`), request initiator metadata, `deletedFor`, `lastReadAt`, and unread tracking (`unreadCounts`).
+- **Message:** Stores individual messages within a conversation, sender reference, text, optional media attachments, delivery/read receipt arrays (`deliveredTo`, `readBy`), per-user `deletedFor` visibility, and soft-delete (`deletedAt`) state for unsending.
 
 ### Thread Relationships
 
@@ -311,7 +315,8 @@ The project is being developed incrementally:
 15. Direct messaging (`/conversations`), message requests, read receipts, unsending, and conversation deletion.
 16. Centralized `CreateThreadModal` (portaled), `HomeComposerTrigger`, and community tagging in the thread composer.
 17. Settings Phase 2: notification preference filtering, content preferences (`defaultFeed`, `hiddenWords`, sensitive media blur), account deactivation/deletion flows, and Clerk routing in `proxy.ts`.
-18. Real-time updates via WebSockets / SSE (planned).
+18. Group messaging, private-account group invites, delivery/read receipt popovers, delete-for-me with empty-conversation cleanup, and real-time background sync (`/api/realtime/sync`, `useLiveSync`, `useRealtimeCounts`).
+19. Dedicated WebSockets / SSE push transport (planned).
 
 ## License
 

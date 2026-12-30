@@ -42,10 +42,20 @@ vi.mock("@/components/shared/CreateThreadModal", () => ({
   default: createThreadModalMock,
 }));
 
+vi.mock("@/hooks/useLiveSync", () => ({
+  useLiveSync: vi.fn(() => ({
+    snapshot: null,
+    isSyncing: false,
+    error: null,
+    refresh: vi.fn(),
+  })),
+}));
+
 vi.mock("@/constants", () => ({
   sidebarLinks: [
     { imgURL: "/assets/home.svg", route: "/", label: "Home" },
     { imgURL: "/assets/search.svg", route: "/search", label: "Search" },
+    { imgURL: "/assets/activity.svg", route: "/activity", label: "Activity" },
     {
       imgURL: "/assets/conversations.svg",
       route: "/conversations",
@@ -132,6 +142,51 @@ describe("components/shared/Bottombar", () => {
 
     expect(screen.getByRole("link", { name: /messages/i })).toHaveClass(
       "bg-primary-500",
+    );
+  });
+
+  it("renders unread activity and messages badges with 99+ clamp and active styling", () => {
+    usePathnameMock.mockReturnValue("/activity");
+
+    const { rerender } = render(
+      <Bottombar
+        profileUrl="/@alice"
+        unreadActivityCount={120}
+        unreadMessagesCount={4}
+      />,
+    );
+
+    expect(screen.getByLabelText("120 unread activities")).toHaveTextContent(
+      "99+",
+    );
+    expect(screen.getByLabelText("120 unread activities")).toHaveClass(
+      "bg-white",
+      "text-primary-500",
+    );
+    expect(screen.getByLabelText("4 unread conversations")).toHaveTextContent(
+      "4",
+    );
+    expect(screen.getByLabelText("4 unread conversations")).toHaveClass(
+      "bg-primary-500",
+      "text-white",
+    );
+
+    usePathnameMock.mockReturnValue("/conversations");
+    rerender(
+      <Bottombar
+        profileUrl="/@alice"
+        unreadActivityCount={2}
+        unreadMessagesCount={150}
+      />,
+    );
+
+    expect(screen.getByLabelText("2 unread activities")).toHaveClass(
+      "bg-primary-500",
+      "text-white",
+    );
+    expect(screen.getByLabelText("4 unread conversations")).toHaveClass(
+      "bg-white",
+      "text-primary-500",
     );
   });
 

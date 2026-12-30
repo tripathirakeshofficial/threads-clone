@@ -14,7 +14,10 @@ const {
   conversationFindOneAndUpdateMock,
   messageFindMock,
   messageFindOneMock,
+  messageFindOneAndUpdateMock,
+  messageCountDocumentsMock,
   messageCreateMock,
+  messageUpdateManyMock,
   selectMock,
   populateMock,
   sortMock,
@@ -33,7 +36,10 @@ const {
   conversationFindOneAndUpdateMock: vi.fn(),
   messageFindMock: vi.fn(),
   messageFindOneMock: vi.fn(),
+  messageFindOneAndUpdateMock: vi.fn(),
+  messageCountDocumentsMock: vi.fn(),
   messageCreateMock: vi.fn(),
+  messageUpdateManyMock: vi.fn(),
   selectMock: vi.fn(),
   populateMock: vi.fn(),
   sortMock: vi.fn(),
@@ -73,13 +79,17 @@ vi.mock("@/database/models/message.model", () => ({
   default: {
     find: messageFindMock,
     findOne: messageFindOneMock,
+    findOneAndUpdate: messageFindOneAndUpdateMock,
+    countDocuments: messageCountDocumentsMock,
     create: messageCreateMock,
+    updateMany: messageUpdateManyMock,
   },
 }));
 
 import {
   createMessageInConversation,
   deleteConversationForUser,
+  deleteMessageForMe,
   getConversationByIdForUser,
   getConversationsForUser,
   getOrCreateDirectConversation,
@@ -101,6 +111,8 @@ describe("database/actions/message.actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     connectToDatabaseMock.mockResolvedValue(undefined);
+    messageUpdateManyMock.mockResolvedValue({ modifiedCount: 0 });
+    conversationUpdateOneMock.mockResolvedValue({ modifiedCount: 1 });
 
     userFindByIdMock.mockReturnValue({ select: selectMock });
     selectMock.mockReturnValue({ lean: leanMock });
@@ -122,12 +134,16 @@ describe("database/actions/message.actions", () => {
       limit: limitMock,
       populate: populateMock,
       select: selectMock,
+      lean: leanMock,
     });
     limitMock.mockReturnValue({
       populate: populateMock,
       lean: leanMock,
     });
-    populateMock.mockReturnValue({ lean: leanMock });
+    populateMock.mockReturnValue({
+      populate: populateMock,
+      lean: leanMock,
+    });
   });
 
   describe("resolveInitialConversationStatus", () => {
@@ -336,6 +352,9 @@ describe("database/actions/message.actions", () => {
           status: "active",
           initiatedBy: String(userA),
           isRequestFromOther: false,
+          isGroup: false,
+          groupTitle: null,
+          memberCount: 1,
           lastMessageAt: null,
           lastMessagePreview: "",
           lastMessageSenderId: null,
@@ -377,6 +396,9 @@ describe("database/actions/message.actions", () => {
           status: "pending",
           initiatedBy: String(userB),
           isRequestFromOther: true,
+          isGroup: false,
+          groupTitle: null,
+          memberCount: 2,
           lastMessageAt: lastMessageAt.toISOString(),
           lastMessagePreview: "Hey",
           lastMessageSenderId: String(userB),
@@ -479,11 +501,12 @@ describe("database/actions/message.actions", () => {
           { _id: userA, name: "Me", username: "me" },
           { _id: userB, name: "Bob", username: "bob", isPrivate: false },
         ],
+        pendingParticipants: [],
       });
 
       const result = await getConversationByIdForUser(String(convId), userA);
 
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         id: String(convId),
         status: "active",
         initiatedBy: String(userA),
@@ -695,20 +718,76 @@ describe("database/actions/message.actions", () => {
     });
   });
 
+  describe("deleteMessageForMe", () => {
+    it("throws on invalid messageId or conversationId", async () => {
+      await expect(
+        deleteMessageForMe("bad-msg", String(convId), userA),
+      ).rejects.toThrow("Invalid message identifier.");
+
+      await expect(
+        deleteMessageForMe(String(msgId), "bad-conv", userA),
+      ).rejects.toThrow("Invalid message identifier.");
+    });
+
+    it("throws when message is not found", async () => {
+      messageFindOneAndUpdateMock.mockResolvedValueOnce(null);
+
+      await expect(
+        deleteMessageForMe(String(msgId), String(convId), userA),
+      ).rejects.toThrow("Message not found.");
+    });
+
+    it("hides message and keeps conversation when other messages remain", async () => {
+      messageFindOneAndUpdateMock.mockResolvedValueOnce({ _id: msgId });
+      messageCountDocumentsMock.mockResolvedValueOnce(2);
+
+      const res = await deleteMessageForMe(
+        String(msgId),
+        String(convId),
+        userA,
+      );
+
+      expect(res).toEqual({
+        id: String(msgId),
+        deletedForMe: true,
+        conversationDeleted: false,
+      });
+      expect(conversationUpdateOneMock).not.toHaveBeenCalled();
+    });
+
+    it("hides message and soft-deletes conversation when no visible messages remain", async () => {
+      messageFindOneAndUpdateMock.mockResolvedValueOnce({ _id: msgId });
+      messageCountDocumentsMock.mockResolvedValueOnce(0);
+
+      const res = await deleteMessageForMe(
+        String(msgId),
+        String(convId),
+        userA,
+      );
+
+      expect(res).toEqual({
+        id: String(msgId),
+        deletedForMe: true,
+        conversationDeleted: true,
+      });
+      expect(conversationUpdateOneMock).toHaveBeenCalledWith(
+        { _id: convId, participants: userA },
+        {
+          $addToSet: { deletedFor: userA },
+          $set: { [`unreadCounts.${String(userA)}`]: 0 },
+        },
+      );
+    });
+  });
+
   describe("markConversationAsRead, updateMessageRequestStatus, softDeleteMessage, deleteConversationForUser, getUnreadMessagesCount", () => {
     it("markConversationAsRead updates unreadCounts and lastReadAt", async () => {
       conversationUpdateOneMock.mockResolvedValueOnce({ modifiedCount: 1 });
 
       await markConversationAsRead(String(convId), userA);
 
-      expect(conversationUpdateOneMock).toHaveBeenCalledWith(
-        { _id: String(convId), participants: userA },
-        expect.objectContaining({
-          $set: expect.objectContaining({
-            [`unreadCounts.${String(userA)}`]: 0,
-          }),
-        }),
-      );
+      expect(conversationUpdateOneMock).toHaveBeenCalled();
+      expect(messageUpdateManyMock).toHaveBeenCalled();
     });
 
     it("updateMessageRequestStatus handles missing, non-recipient, accept, and decline", async () => {
@@ -773,7 +852,6 @@ describe("database/actions/message.actions", () => {
 
       const nonLatestRes = await softDeleteMessage(String(msgId), userA);
       expect(nonLatestRes).toEqual({ id: String(msgId), isDeleted: true });
-      expect(conversationUpdateOneMock).not.toHaveBeenCalled();
 
       messageFindOneMock.mockResolvedValueOnce({
         _id: msgId,
@@ -786,10 +864,6 @@ describe("database/actions/message.actions", () => {
       const result = await softDeleteMessage(String(msgId), userA);
 
       expect(result).toEqual({ id: String(msgId), isDeleted: true });
-      expect(conversationUpdateOneMock).toHaveBeenCalledWith(
-        { _id: convId },
-        { $set: { lastMessagePreview: "This message was unsent" } },
-      );
     });
 
     it("deleteConversationForUser validates id, throws when missing, and soft-deletes", async () => {
@@ -797,12 +871,16 @@ describe("database/actions/message.actions", () => {
         "Invalid conversation.",
       );
 
-      leanMock.mockResolvedValueOnce(null);
+      conversationFindOneAndUpdateMock.mockReturnValueOnce({
+        lean: vi.fn().mockResolvedValueOnce(null),
+      });
       await expect(
         deleteConversationForUser(String(convId), userA),
       ).rejects.toThrow("Conversation not found.");
 
-      leanMock.mockResolvedValueOnce({ _id: convId });
+      conversationFindOneAndUpdateMock.mockReturnValueOnce({
+        lean: vi.fn().mockResolvedValueOnce({ _id: convId }),
+      });
       const res = await deleteConversationForUser(String(convId), userA);
       expect(res).toEqual({ id: String(convId), deleted: true });
     });

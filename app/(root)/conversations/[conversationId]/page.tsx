@@ -9,6 +9,12 @@ import {
   getPaginatedMessages,
 } from "@/database/actions/message.actions";
 import { getUserByClerkId } from "@/database/actions/user.actions";
+import {
+  addGroupParticipantsAction,
+  deleteMessageForMeAction,
+  leaveConversationAction,
+  respondToGroupInviteAction,
+} from "@/lib/actions/message.actions";
 
 interface ConversationPageProps {
   params: Promise<{ conversationId: string }>;
@@ -66,6 +72,15 @@ const ConversationPage = async ({ params }: ConversationPageProps) => {
             initialMessages={history.messages}
             initialNextCursor={history.nextCursor}
             initialHasMore={history.hasMore}
+            isGroup={conversation.isGroup}
+            groupTitle={conversation.groupTitle}
+            participants={conversation.participants}
+            pendingParticipants={conversation.pendingParticipants}
+            isPendingGroupInvite={conversation.isPendingGroupInvite}
+            onDeleteMessageForMe={deleteMessageForMeAction}
+            onAddGroupParticipants={addGroupParticipantsAction}
+            onRespondToGroupInvite={respondToGroupInviteAction}
+            onLeaveConversation={leaveConversationAction}
           />
         </div>
       </div>
