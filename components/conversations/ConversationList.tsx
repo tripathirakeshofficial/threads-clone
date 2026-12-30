@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Lock, MessageSquarePlus, Trash2 } from "lucide-react";
+import { Loader2, Lock, MessageSquarePlus, Trash2, Users } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,14 +8,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { ConversationCursor } from "@/database/actions/message.actions";
+import { useLiveSync } from "@/hooks/useLiveSync";
 import {
   deleteConversationAction,
   fetchMoreConversationsAction,
+  startDirectConversationAction,
 } from "@/lib/actions/message.actions";
+import { fetchRealtimeSync } from "@/lib/realtime/syncClient";
 import { formatRelativeTime } from "@/lib/utils";
 
 export interface ConversationSummary {
   id: string;
+  isGroup?: boolean;
+  groupTitle?: string | null;
+  memberCount?: number;
   status: "active" | "pending" | "declined";
   initiatedBy: string;
   isRequestFromOther: boolean;
@@ -32,6 +38,14 @@ export interface ConversationSummary {
   } | null;
 }
 
+interface FollowingUserOption {
+  id: string;
+  name: string;
+  username: string;
+  image: string;
+  isPrivate: boolean;
+}
+
 interface ConversationListProps {
   inboxConversations: ConversationSummary[];
   requestConversations: ConversationSummary[];
@@ -40,6 +54,9 @@ interface ConversationListProps {
   initialInboxHasMore?: boolean;
   initialRequestsCursor?: ConversationCursor | null;
   initialRequestsHasMore?: boolean;
+  onStartConversation?: (
+    recipientId: string,
+  ) => Promise<{ success: boolean; conversationId?: string; message?: string }>;
 }
 
 const ConversationList = ({
@@ -50,6 +67,7 @@ const ConversationList = ({
   initialInboxHasMore = false,
   initialRequestsCursor = null,
   initialRequestsHasMore = false,
+  onStartConversation,
 }: ConversationListProps) => {
   const router = useRouter();
   const initialTab = useMemo(() => {
@@ -84,8 +102,17 @@ const ConversationList = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  const [isFollowingOpen, setIsFollowingOpen] = useState(false);
+  const [followingUsers, setFollowingUsers] = useState<FollowingUserOption[]>(
+    [],
+  );
+  const [isLoadingFollowing, setIsLoadingFollowing] = useState(false);
+  const [startingUserId, setStartingUserId] = useState<string | null>(null);
+
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const lastCursorRef = useRef<string | null>(null);
 
   useEffect(() => {
     setInboxItems(inboxConversations);
@@ -99,6 +126,97 @@ const ConversationList = ({
     setRequestsHasMore(initialRequestsHasMore);
   }, [requestConversations, initialRequestsCursor, initialRequestsHasMore]);
 
+  useEffect(() => {
+    if (!isFollowingOpen) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(event.target as Node)
+      ) {
+        setIsFollowingOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isFollowingOpen]);
+
+  const handleToggleFollowingDropdown = async () => {
+    const nextOpen = !isFollowingOpen;
+    setIsFollowingOpen(nextOpen);
+
+    if (!nextOpen) return;
+    setIsLoadingFollowing(true);
+    try {
+      const res = await fetch("/api/users/following", { cache: "no-store" });
+      if (!res.ok) {
+        toast.error("Unable to load following accounts.");
+        return;
+      }
+      const data = (await res.json()) as { users?: FollowingUserOption[] };
+      setFollowingUsers(data.users ?? []);
+    } finally {
+      setIsLoadingFollowing(false);
+    }
+  };
+
+  const handlePickFollowingUser = async (user: FollowingUserOption) => {
+    if (startingUserId) return;
+
+    const existing = [...inboxItems, ...requestItems].find((c) =>
+      !c.isGroup && c.otherUser ? c.otherUser.id === user.id : false,
+    );
+    if (existing) {
+      setIsFollowingOpen(false);
+      router.push(`/conversations/${existing.id}`);
+      return;
+    }
+
+    const startConversation =
+      onStartConversation ?? startDirectConversationAction;
+
+    setStartingUserId(user.id);
+    try {
+      const result = await startConversation(user.id);
+      if (!result.success || !result.conversationId) {
+        toast.error(result.message || "Unable to start conversation.");
+        return;
+      }
+      setIsFollowingOpen(false);
+      router.push(`/conversations/${result.conversationId}`);
+      router.refresh();
+    } finally {
+      setStartingUserId(null);
+    }
+  };
+
+  const syncFetcher = useCallback(
+    (signal: AbortSignal) => fetchRealtimeSync(signal, activeConversationId),
+    [activeConversationId],
+  );
+
+  const handleSyncSnapshot = useCallback(
+    (snapshot: { cursor?: string }) => {
+      if (!snapshot.cursor || deletingId) return;
+      if (lastCursorRef.current === null) {
+        lastCursorRef.current = snapshot.cursor;
+        return;
+      }
+      if (snapshot.cursor !== lastCursorRef.current) {
+        lastCursorRef.current = snapshot.cursor;
+        router.refresh();
+      }
+    },
+    [deletingId, router],
+  );
+
+  useLiveSync({
+    fetcher: syncFetcher,
+    intervalMs: 12000,
+    onSnapshot: handleSyncSnapshot,
+  });
+
   const sourceList = tab === "inbox" ? inboxItems : requestItems;
   const currentCursor = tab === "inbox" ? inboxCursor : requestsCursor;
   const hasMore = tab === "inbox" ? inboxHasMore : requestsHasMore;
@@ -107,10 +225,16 @@ const ConversationList = ({
     const q = query.trim().toLowerCase();
     if (!q) return sourceList;
     return sourceList.filter((item) => {
+      const title = item.groupTitle?.toLowerCase() ?? "";
       const name = item.otherUser?.name.toLowerCase() ?? "";
       const username = item.otherUser?.username.toLowerCase() ?? "";
       const preview = item.lastMessagePreview.toLowerCase();
-      return name.includes(q) || username.includes(q) || preview.includes(q);
+      return (
+        title.includes(q) ||
+        name.includes(q) ||
+        username.includes(q) ||
+        preview.includes(q)
+      );
     });
   }, [query, sourceList]);
 
@@ -202,13 +326,64 @@ const ConversationList = ({
       <div className="border-b border-dark-4 p-4">
         <div className="flex items-center justify-between gap-2">
           <h1 className="heading3-bold text-light-1">Conversations</h1>
-          <Link
-            href="/search"
-            aria-label="Find people to message"
-            className="inline-flex size-9 items-center justify-center rounded-lg border border-dark-4 bg-dark-3 text-light-1 transition-colors hover:bg-dark-4"
-          >
-            <MessageSquarePlus className="size-4" aria-hidden="true" />
-          </Link>
+          <div ref={dropdownRef} className="relative">
+            <button
+              type="button"
+              onClick={() => void handleToggleFollowingDropdown()}
+              aria-expanded={isFollowingOpen}
+              aria-label="Message people you follow"
+              className="inline-flex size-9 items-center justify-center rounded-lg border border-dark-4 bg-dark-3 text-light-1 transition-colors hover:bg-dark-4"
+            >
+              <MessageSquarePlus className="size-4" aria-hidden="true" />
+            </button>
+
+            {isFollowingOpen && (
+              <div className="absolute right-0 z-30 mt-2 w-64 rounded-xl border border-dark-4 bg-dark-2 p-1.5 shadow-xl">
+                <div className="px-2.5 py-1.5 text-[11px] font-medium text-gray-500">
+                  Following
+                </div>
+
+                {isLoadingFollowing ? (
+                  <div className="flex items-center gap-2 px-2.5 py-3 text-small-regular text-light-3">
+                    <Loader2 className="size-4 animate-spin" />
+                    Loading...
+                  </div>
+                ) : followingUsers.length === 0 ? (
+                  <div className="px-2.5 py-3 text-small-regular text-gray-500">
+                    Not following anyone yet.
+                  </div>
+                ) : (
+                  <div className="custom-scrollbar max-h-64 space-y-0.5 overflow-y-auto">
+                    {followingUsers.map((user) => (
+                      <button
+                        key={user.id}
+                        type="button"
+                        disabled={startingUserId === user.id}
+                        onClick={() => void handlePickFollowingUser(user)}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-dark-3 disabled:opacity-60"
+                      >
+                        <Image
+                          src={user.image || "/assets/profile.svg"}
+                          alt={user.name}
+                          width={34}
+                          height={34}
+                          className="size-8 shrink-0 rounded-full object-cover"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-small-semibold leading-tight text-light-1">
+                            {user.name}
+                          </p>
+                          <p className="truncate text-subtle-medium leading-tight text-gray-500">
+                            @{user.username}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="mt-3 flex gap-2">
@@ -274,6 +449,11 @@ const ConversationList = ({
               const isDeleting = deletingId === conv.id;
               const other = conv.otherUser;
               const avatar = other?.image || "/assets/profile.svg";
+              const isGroupChat = Boolean(conv.isGroup);
+              const displayTitle = isGroupChat
+                ? conv.groupTitle?.trim() || "Group chat"
+                : (other?.name ?? "Unknown User");
+              const memberCount = conv.memberCount ?? 2;
 
               return (
                 <div
@@ -286,27 +466,40 @@ const ConversationList = ({
                     href={`/conversations/${conv.id}`}
                     className="flex min-w-0 flex-1 items-center gap-3"
                   >
-                    <div className="relative size-11 shrink-0">
-                      <Image
-                        src={avatar}
-                        alt={other ? `${other.name}'s avatar` : "User avatar"}
-                        width={44}
-                        height={44}
-                        className="size-11 rounded-full object-cover"
-                      />
+                    <div className="relative flex size-11 shrink-0 items-center justify-center rounded-full bg-dark-3">
+                      {isGroupChat ? (
+                        <Users
+                          className="size-5 text-light-1"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Image
+                          src={avatar}
+                          alt={other ? `${other.name}'s avatar` : "User avatar"}
+                          width={44}
+                          height={44}
+                          className="size-11 rounded-full object-cover"
+                        />
+                      )}
                     </div>
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-1">
+                        <div className="flex min-w-0 items-center gap-1.5">
                           <span className="truncate text-small-semibold text-light-1">
-                            {other?.name ?? "Unknown User"}
+                            {displayTitle}
                           </span>
-                          {other?.isPrivate && (
-                            <Lock
-                              className="size-3 shrink-0 text-light-3"
-                              aria-label="Private account"
-                            />
+                          {isGroupChat ? (
+                            <span className="shrink-0 rounded-full bg-dark-1 px-1.5 py-0.5 text-[10px] font-medium text-light-3 tabular-nums">
+                              {memberCount}
+                            </span>
+                          ) : (
+                            other?.isPrivate && (
+                              <Lock
+                                className="size-3 shrink-0 text-light-3"
+                                aria-label="Private account"
+                              />
+                            )
                           )}
                         </div>
                         {conv.lastMessageAt && (
@@ -318,9 +511,12 @@ const ConversationList = ({
 
                       <div className="mt-0.5 flex items-center justify-between gap-2">
                         <p className="truncate text-small-regular text-light-3">
-                          {conv.status === "pending" && !conv.isRequestFromOther
-                            ? `Request sent · ${conv.lastMessagePreview || "Pending"}`
-                            : conv.lastMessagePreview || "No messages yet"}
+                          {isGroupChat
+                            ? `${memberCount} members · ${conv.lastMessagePreview || "No messages yet"}`
+                            : conv.status === "pending" &&
+                                !conv.isRequestFromOther
+                              ? `Request sent · ${conv.lastMessagePreview || "Pending"}`
+                              : conv.lastMessagePreview || "No messages yet"}
                         </p>
                         {conv.unreadCount > 0 && (
                           <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary-500 px-1.5 text-[11px] font-semibold leading-none text-white tabular-nums">

@@ -19,6 +19,9 @@ export interface IMessage extends Document {
   text: string;
   media: IMessageMedia[];
   sharedThreadId?: Types.ObjectId | null;
+  deliveredTo: Types.ObjectId[];
+  readBy: Types.ObjectId[];
+  deletedFor: Types.ObjectId[];
   editedAt?: Date | null;
   deletedAt?: Date | null;
   createdAt: Date;
@@ -61,6 +64,33 @@ const MessageSchema = new Schema<IMessage>(
       type: Schema.Types.ObjectId,
       ref: "Thread",
       default: null,
+    },
+    deliveredTo: {
+      type: [
+        {
+          type: Schema.Types.ObjectId,
+          ref: "User",
+        },
+      ],
+      default: [],
+    },
+    readBy: {
+      type: [
+        {
+          type: Schema.Types.ObjectId,
+          ref: "User",
+        },
+      ],
+      default: [],
+    },
+    deletedFor: {
+      type: [
+        {
+          type: Schema.Types.ObjectId,
+          ref: "User",
+        },
+      ],
+      default: [],
     },
     editedAt: {
       type: Date,

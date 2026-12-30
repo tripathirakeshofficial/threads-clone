@@ -24,6 +24,10 @@ describe("proxy", () => {
       signInUrl: "/sign-in",
       signUpUrl: "/sign-up",
     });
+
+    const [handler] = clerkMiddlewareMock.mock.calls[0] as [() => unknown];
+    expect(handler()).toBeUndefined();
+
     expect(proxyModule.default).toBe(middlewareHandlerMock);
     expect(proxyModule.config).toEqual({
       matcher: ["/((?!.*\\..*|_next).*)", "/", "/(api|trpc)(.*)"],

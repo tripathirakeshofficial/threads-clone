@@ -1,5 +1,5 @@
 import mongoose, { Types } from "mongoose";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import Conversation from "@/database/models/conversation.model";
 
@@ -17,6 +17,7 @@ describe("database/models/conversation.model", () => {
     });
 
     expect(doc.type).toBe("direct");
+    expect(doc.isGroup).toBe(false);
     expect(doc.status).toBe("active");
     expect(doc.lastMessagePreview).toBe("");
     expect(doc.lastMessageSenderId).toBeNull();
@@ -27,24 +28,66 @@ describe("database/models/conversation.model", () => {
     expect(doc.lastReadAt).toBeInstanceOf(Map);
   });
 
-  it("enforces enum values and participant count validation", () => {
+  it("enforces enum values and participant count validation for direct and group chats", async () => {
     const userA = new Types.ObjectId();
+    const userB = new Types.ObjectId();
 
-    const invalid = new Conversation({
-      type: "group",
+    const invalidEnums = new Conversation({
+      type: "broadcast",
       status: "archived",
-      participants: [userA],
+      participants: [userA, userB],
       directKey: String(userA),
       initiatedBy: userA,
     });
 
-    const err = invalid.validateSync();
-    expect(err?.errors.type).toBeDefined();
-    expect(err?.errors.status).toBeDefined();
-    expect(err?.errors.participants).toBeDefined();
+    const enumErr = invalidEnums.validateSync();
+    expect(enumErr?.errors.type).toBeDefined();
+    expect(enumErr?.errors.status).toBeDefined();
+
+    // Valid direct conversation (exactly 2 participants)
+    const validDirect = new Conversation({
+      type: "direct",
+      isGroup: false,
+      status: "active",
+      participants: [userA, userB],
+      directKey: `${String(userA)}:${String(userB)}`,
+      initiatedBy: userA,
+    });
+    await expect(validDirect.validate()).resolves.toBeUndefined();
+
+    // Invalid direct conversation (1 participant)
+    const invalidDirectParticipants = new Conversation({
+      type: "direct",
+      isGroup: false,
+      status: "active",
+      participants: [userA],
+      directKey: String(userA),
+      initiatedBy: userA,
+    });
+    await expect(invalidDirectParticipants.validate()).rejects.toThrow();
+
+    // Valid group conversation (type === "group" with >= 1 participant)
+    const validGroup = new Conversation({
+      type: "group",
+      isGroup: false,
+      status: "active",
+      participants: [userA],
+      initiatedBy: userA,
+    });
+    await expect(validGroup.validate()).resolves.toBeUndefined();
+
+    // Invalid group conversation (0 participants)
+    const invalidGroupParticipants = new Conversation({
+      type: "group",
+      isGroup: true,
+      status: "active",
+      participants: [],
+      initiatedBy: userA,
+    });
+    await expect(invalidGroupParticipants.validate()).rejects.toThrow();
   });
 
-  it("defines the compound inbox/requests index", () => {
+  it("defines the compound inbox/requests index and re-registers in non-production", async () => {
     const indexes = Conversation.schema.indexes();
     const hasInboxIndex = indexes.some(
       ([fields]) =>
@@ -56,5 +99,9 @@ describe("database/models/conversation.model", () => {
 
     expect(hasInboxIndex).toBe(true);
     expect(mongoose.models.Conversation).toBeDefined();
+
+    vi.resetModules();
+    const reloaded = await import("@/database/models/conversation.model");
+    expect(reloaded.default.modelName).toBe("Conversation");
   });
 });

@@ -11,6 +11,7 @@ import CreateThreadModal, {
   type JoinedCommunityOption,
 } from "@/components/shared/CreateThreadModal";
 import { sidebarLinks } from "@/constants";
+import { useRealtimeCounts } from "@/hooks/useRealtimeCounts";
 
 const ACTIVITY_READ_EVENT = "threads:activity-read";
 
@@ -39,12 +40,21 @@ const LeftSidebar = ({
   joinedCommunities = [],
 }: LeftSidebarProps) => {
   const pathname = usePathname();
-  const [badgeCount, setBadgeCount] = useState(unreadActivityCount);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
 
+  // Sync unread activity & DM counts via visibility-aware polling on Vercel Hobby.
+  const {
+    unreadActivity: badgeCount,
+    unreadConversations: messagesBadgeCount,
+    setUnreadActivity,
+  } = useRealtimeCounts({
+    initialUnreadActivity: unreadActivityCount,
+    initialUnreadConversations: unreadMessagesCount,
+  });
+
   useEffect(() => {
-    setBadgeCount(unreadActivityCount);
-  }, [unreadActivityCount]);
+    setUnreadActivity(unreadActivityCount);
+  }, [unreadActivityCount, setUnreadActivity]);
 
   useEffect(() => {
     const handleActivityRead = (event: Event) => {
@@ -52,11 +62,11 @@ const LeftSidebar = ({
       const detail = customEvent.detail;
 
       if (typeof detail?.unreadCount === "number") {
-        setBadgeCount(Math.max(0, detail.unreadCount));
+        setUnreadActivity(Math.max(0, detail.unreadCount));
       } else if (typeof detail?.delta === "number") {
-        setBadgeCount((prev) => Math.max(0, prev + detail.delta!));
+        setUnreadActivity((prev) => Math.max(0, prev + detail.delta!));
       } else {
-        setBadgeCount(0);
+        setUnreadActivity(0);
       }
     };
 
@@ -64,13 +74,13 @@ const LeftSidebar = ({
     return () => {
       window.removeEventListener(ACTIVITY_READ_EVENT, handleActivityRead);
     };
-  }, []);
+  }, [setUnreadActivity]);
 
   const isSettingsActive =
     pathname === "/settings" || pathname.startsWith("/settings/");
   const badgeLabel = badgeCount > 99 ? "99+" : String(badgeCount);
   const messagesBadgeLabel =
-    unreadMessagesCount > 99 ? "99+" : String(unreadMessagesCount);
+    messagesBadgeCount > 99 ? "99+" : String(messagesBadgeCount);
 
   return (
     <section className="custom-scrollbar leftsidebar">
@@ -166,9 +176,9 @@ const LeftSidebar = ({
                     {badgeLabel}
                   </span>
                 )}
-                {isConversationsLink && unreadMessagesCount > 0 && (
+                {isConversationsLink && messagesBadgeCount > 0 && (
                   <span
-                    aria-label={`${unreadMessagesCount} unread conversations`}
+                    aria-label={`${messagesBadgeCount} unread conversations`}
                     className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[11px] font-semibold leading-none tabular-nums max-lg:hidden ${
                       isActive
                         ? "bg-white text-primary-500"

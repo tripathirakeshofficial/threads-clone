@@ -56,6 +56,15 @@ vi.mock("@/components/shared/CreateThreadModal", () => ({
   default: createThreadModalMock,
 }));
 
+vi.mock("@/hooks/useLiveSync", () => ({
+  useLiveSync: vi.fn(() => ({
+    snapshot: null,
+    isSyncing: false,
+    error: null,
+    refresh: vi.fn(),
+  })),
+}));
+
 vi.mock("@/constants", () => ({
   sidebarLinks: [
     { imgURL: "/assets/home.svg", route: "/", label: "Home" },
@@ -189,7 +198,7 @@ describe("components/shared/LeftSidebar", () => {
       />,
     );
 
-    expect(screen.getByLabelText("2 unread conversations")).toHaveClass(
+    expect(screen.getByLabelText("150 unread conversations")).toHaveClass(
       "bg-white",
       "text-primary-500",
     );

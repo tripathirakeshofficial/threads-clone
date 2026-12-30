@@ -75,10 +75,10 @@ describe("app/api/uploadthing/core", () => {
     expect(createUploadthingMock).toHaveBeenCalledTimes(1);
     expect(fMock).toHaveBeenCalledTimes(2);
     expect(capturedRoutes[0]?.config).toEqual({
-      image: { maxFileSize: "4MB", maxFileCount: 1 },
+      image: { maxFileSize: "8MB", maxFileCount: 1 },
     });
     expect(capturedRoutes[1]?.config).toEqual({
-      image: { maxFileSize: "4MB", maxFileCount: 5 },
+      image: { maxFileSize: "8MB", maxFileCount: 5 },
     });
     expect(ourFileRouter.media).toEqual({ endpoint: "media" });
     expect(ourFileRouter.threadMedia).toEqual({ endpoint: "threadMedia" });

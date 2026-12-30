@@ -8,7 +8,7 @@ const f = createUploadthing();
 const getUser = async () => await currentUser();
 
 export const ourFileRouter = {
-  media: f({ image: { maxFileSize: "4MB", maxFileCount: 1 } })
+  media: f({ image: { maxFileSize: "8MB", maxFileCount: 1 } })
     .middleware(async () => {
       const user = await getUser();
 
@@ -22,7 +22,8 @@ export const ourFileRouter = {
     }),
 
   threadMedia: f({
-    image: { maxFileSize: "4MB", maxFileCount: MAX_THREAD_IMAGES },
+    // UploadThing expects preset size strings (e.g., 4MB -> 8MB) rather than 6MB.
+    image: { maxFileSize: "8MB", maxFileCount: MAX_THREAD_IMAGES },
   })
     .middleware(async () => {
       const user = await getUser();

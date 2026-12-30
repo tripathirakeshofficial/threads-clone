@@ -10,6 +10,10 @@ const {
   getConversationByIdForUserMock,
   getPaginatedConversationsForUserMock,
   getPaginatedMessagesMock,
+  addGroupParticipantsActionMock,
+  deleteMessageForMeActionMock,
+  leaveConversationActionMock,
+  respondToGroupInviteActionMock,
   conversationListMock,
   messageThreadMock,
 } = vi.hoisted(() => ({
@@ -20,6 +24,10 @@ const {
   getConversationByIdForUserMock: vi.fn(),
   getPaginatedConversationsForUserMock: vi.fn(),
   getPaginatedMessagesMock: vi.fn(),
+  addGroupParticipantsActionMock: vi.fn(),
+  deleteMessageForMeActionMock: vi.fn(),
+  leaveConversationActionMock: vi.fn(),
+  respondToGroupInviteActionMock: vi.fn(),
   conversationListMock: vi.fn(),
   messageThreadMock: vi.fn(),
 }));
@@ -41,6 +49,13 @@ vi.mock("@/database/actions/message.actions", () => ({
   getConversationByIdForUser: getConversationByIdForUserMock,
   getPaginatedConversationsForUser: getPaginatedConversationsForUserMock,
   getPaginatedMessages: getPaginatedMessagesMock,
+}));
+
+vi.mock("@/lib/actions/message.actions", () => ({
+  addGroupParticipantsAction: addGroupParticipantsActionMock,
+  deleteMessageForMeAction: deleteMessageForMeActionMock,
+  leaveConversationAction: leaveConversationActionMock,
+  respondToGroupInviteAction: respondToGroupInviteActionMock,
 }));
 
 vi.mock("@/components/conversations/ConversationList", () => ({
@@ -101,6 +116,26 @@ describe("app/(root)/conversations/[conversationId]/page", () => {
       id: convId,
       status: "active" as const,
       isRequestFromOther: false,
+      isGroup: false,
+      groupTitle: null,
+      participants: [
+        {
+          id: String(dbUserId),
+          name: "Alice",
+          username: "alice",
+          image: "/alice.png",
+          isPrivate: false,
+        },
+        {
+          id: "u2",
+          name: "Bob",
+          username: "bob",
+          image: "/bob.png",
+          isPrivate: false,
+        },
+      ],
+      pendingParticipants: [],
+      isPendingGroupInvite: false,
       otherUser: {
         id: "u2",
         name: "Bob",
@@ -157,6 +192,15 @@ describe("app/(root)/conversations/[conversationId]/page", () => {
       initialMessages: history.messages,
       initialNextCursor: null,
       initialHasMore: false,
+      isGroup: false,
+      groupTitle: null,
+      participants: conv.participants,
+      pendingParticipants: [],
+      isPendingGroupInvite: false,
+      onDeleteMessageForMe: deleteMessageForMeActionMock,
+      onAddGroupParticipants: addGroupParticipantsActionMock,
+      onRespondToGroupInvite: respondToGroupInviteActionMock,
+      onLeaveConversation: leaveConversationActionMock,
     });
   });
 });

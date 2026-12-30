@@ -27,8 +27,12 @@ interface PopulatedParticipant {
   isPrivate?: boolean;
 }
 
-type PopulatedConversation = Omit<IConversation, "participants"> & {
+type PopulatedConversation = Omit<
+  IConversation,
+  "participants" | "pendingParticipants"
+> & {
   participants: PopulatedParticipant[];
+  pendingParticipants?: PopulatedParticipant[];
 };
 
 const PARTICIPANT_SELECT = "name username image isPrivate";
@@ -39,14 +43,14 @@ const buildDirectKey = (userAId: string, userBId: string) =>
 const toObjectId = (id: string | Types.ObjectId) =>
   id instanceof Types.ObjectId ? id : new Types.ObjectId(id);
 
-/**
- * Determine whether a DM between `senderId` and `recipientId` should be
- * direct ("active") or a message request ("pending").
- * Rules:
- * - If recipient is private -> "pending"
- * - If recipient is public AND either user actively follows the other -> "active"
- * - Otherwise -> "pending"
- */
+const mapParticipant = (p: PopulatedParticipant) => ({
+  id: String(p._id),
+  name: p.name,
+  username: p.username,
+  image: p.image || "",
+  isPrivate: Boolean(p.isPrivate),
+});
+
 export const resolveInitialConversationStatus = async (
   senderId: string | Types.ObjectId,
   recipientId: string | Types.ObjectId,
@@ -148,6 +152,7 @@ export const getOrCreateDirectConversation = async (
 
   const created = await Conversation.create({
     type: "direct",
+    isGroup: false,
     participants: [toObjectId(currentId), toObjectId(targetId)],
     directKey,
     status,
@@ -206,8 +211,15 @@ export const getConversationsForUser = async (
         ? Object.fromEntries(conv.unreadCounts)
         : ((conv.unreadCounts as unknown as Record<string, number>) ?? {});
 
+    const isGroup = Boolean(
+      conv.isGroup || conv.type === "group" || conv.participants.length > 2,
+    );
+
     return {
       id: String(conv._id),
+      isGroup,
+      groupTitle: conv.title ?? null,
+      memberCount: conv.participants.length,
       status: conv.status,
       initiatedBy: String(conv.initiatedBy),
       isRequestFromOther:
@@ -220,15 +232,7 @@ export const getConversationsForUser = async (
         ? String(conv.lastMessageSenderId)
         : null,
       unreadCount: unreadCountsObj[userIdStr] ?? 0,
-      otherUser: otherUser
-        ? {
-            id: String(otherUser._id),
-            name: otherUser.name,
-            username: otherUser.username,
-            image: otherUser.image || "",
-            isPrivate: Boolean(otherUser.isPrivate),
-          }
-        : null,
+      otherUser: otherUser ? mapParticipant(otherUser) : null,
     };
   });
 };
@@ -298,8 +302,15 @@ export const getPaginatedConversationsForUser = async (
         ? Object.fromEntries(conv.unreadCounts)
         : ((conv.unreadCounts as unknown as Record<string, number>) ?? {});
 
+    const isGroup = Boolean(
+      conv.isGroup || conv.type === "group" || conv.participants.length > 2,
+    );
+
     return {
       id: String(conv._id),
+      isGroup,
+      groupTitle: conv.title ?? null,
+      memberCount: conv.participants.length,
       status: conv.status,
       initiatedBy: String(conv.initiatedBy),
       isRequestFromOther:
@@ -312,15 +323,7 @@ export const getPaginatedConversationsForUser = async (
         ? String(conv.lastMessageSenderId)
         : null,
       unreadCount: unreadCountsObj[userIdStr] ?? 0,
-      otherUser: otherUser
-        ? {
-            id: String(otherUser._id),
-            name: otherUser.name,
-            username: otherUser.username,
-            image: otherUser.image || "",
-            isPrivate: Boolean(otherUser.isPrivate),
-          }
-        : null,
+      otherUser: otherUser ? mapParticipant(otherUser) : null,
     };
   });
 
@@ -355,32 +358,37 @@ export const getConversationByIdForUser = async (
 
   const conv = await Conversation.findOne({
     _id: conversationId,
-    participants: userObjId,
+    $or: [{ participants: userObjId }, { pendingParticipants: userObjId }],
     deletedFor: { $ne: userObjId },
   })
     .populate("participants", PARTICIPANT_SELECT)
+    .populate("pendingParticipants", PARTICIPANT_SELECT)
     .lean<PopulatedConversation | null>();
 
   if (!conv) return null;
 
   const otherUser = conv.participants.find((p) => String(p._id) !== userIdStr);
+  const pendingList = conv.pendingParticipants ?? [];
+  const isPendingGroupInvite = pendingList.some(
+    (p) => String(p._id) === userIdStr,
+  );
+  const isGroup = Boolean(
+    conv.isGroup || conv.type === "group" || conv.participants.length > 2,
+  );
 
   return {
     id: String(conv._id),
+    isGroup,
+    groupTitle: conv.title ?? null,
+    participants: conv.participants.map(mapParticipant),
+    pendingParticipants: pendingList.map(mapParticipant),
+    isPendingGroupInvite,
     status: conv.status,
     initiatedBy: String(conv.initiatedBy),
     isRequestFromOther:
       conv.status === "pending" && String(conv.initiatedBy) !== userIdStr,
     lastMessageAt: conv.lastMessageAt ? conv.lastMessageAt.toISOString() : null,
-    otherUser: otherUser
-      ? {
-          id: String(otherUser._id),
-          name: otherUser.name,
-          username: otherUser.username,
-          image: otherUser.image || "",
-          isPrivate: Boolean(otherUser.isPrivate),
-        }
-      : null,
+    otherUser: otherUser ? mapParticipant(otherUser) : null,
   };
 };
 
@@ -392,10 +400,11 @@ export const getPaginatedMessages = async (
   await connectToDatabase();
 
   const limit = Math.min(Math.max(options?.limit ?? 20, 1), 50);
+  const userObjId = toObjectId(userId);
 
   const hasAccess = await Conversation.exists({
     _id: conversationId,
-    participants: toObjectId(userId),
+    $or: [{ participants: userObjId }, { pendingParticipants: userObjId }],
   });
 
   if (!hasAccess) {
@@ -404,6 +413,7 @@ export const getPaginatedMessages = async (
 
   const filter: Record<string, unknown> = {
     conversationId: toObjectId(conversationId),
+    deletedFor: { $ne: userObjId },
   };
 
   if (options?.cursor) {
@@ -440,6 +450,13 @@ export const getPaginatedMessages = async (
     text: msg.deletedAt ? "" : msg.text,
     media: msg.deletedAt ? [] : (msg.media ?? []),
     isDeleted: Boolean(msg.deletedAt),
+    deliveredTo: Array.isArray(msg.deliveredTo)
+      ? msg.deliveredTo.map((id) => String(id))
+      : [],
+    readBy: Array.isArray(msg.readBy) ? msg.readBy.map((id) => String(id)) : [],
+    deletedFor: Array.isArray(msg.deletedFor)
+      ? msg.deletedFor.map((id) => String(id))
+      : [],
     createdAt: msg.createdAt.toISOString(),
   }));
 
@@ -458,6 +475,7 @@ export const createMessageInConversation = async (params: {
 }) => {
   await connectToDatabase();
 
+  const senderObjId = toObjectId(params.senderId);
   const senderIdStr = String(params.senderId);
   const trimmedText = params.text.trim();
   const media = params.media ?? [];
@@ -468,7 +486,7 @@ export const createMessageInConversation = async (params: {
 
   const conversation = await Conversation.findOne({
     _id: params.conversationId,
-    participants: toObjectId(params.senderId),
+    participants: senderObjId,
   });
 
   if (!conversation) {
@@ -479,15 +497,31 @@ export const createMessageInConversation = async (params: {
     throw new Error("This message request was declined.");
   }
 
-  const recipientId = conversation.participants.find(
+  const otherParticipantIds = conversation.participants.filter(
     (p) => String(p) !== senderIdStr,
+  );
+
+  await Message.updateMany(
+    {
+      conversationId: conversation._id,
+      senderId: { $ne: senderObjId },
+    },
+    {
+      $addToSet: {
+        deliveredTo: senderObjId,
+        readBy: senderObjId,
+      },
+    },
   );
 
   const created = await Message.create({
     conversationId: conversation._id,
-    senderId: toObjectId(params.senderId),
+    senderId: senderObjId,
     text: trimmedText,
     media,
+    deliveredTo: [],
+    readBy: [],
+    deletedFor: [],
   });
 
   const preview = trimmedText
@@ -499,13 +533,13 @@ export const createMessageInConversation = async (params: {
   const now = created.createdAt ?? new Date();
   conversation.lastMessageAt = now;
   conversation.lastMessagePreview = preview;
-  conversation.lastMessageSenderId = toObjectId(params.senderId);
+  conversation.lastMessageSenderId = senderObjId;
   conversation.deletedFor = [];
 
-  if (recipientId) {
-    const recipientKey = String(recipientId);
-    const currentUnread = conversation.unreadCounts.get(recipientKey) ?? 0;
-    conversation.unreadCounts.set(recipientKey, currentUnread + 1);
+  for (const participantId of otherParticipantIds) {
+    const key = String(participantId);
+    const currentUnread = conversation.unreadCounts.get(key) ?? 0;
+    conversation.unreadCounts.set(key, currentUnread + 1);
   }
 
   conversation.lastReadAt.set(senderIdStr, now);
@@ -520,6 +554,9 @@ export const createMessageInConversation = async (params: {
     text: created.text,
     media: created.media ?? [],
     isDeleted: false,
+    deliveredTo: [],
+    readBy: [],
+    deletedFor: [],
     createdAt: created.createdAt.toISOString(),
   };
 };
@@ -530,21 +567,36 @@ export const markConversationAsRead = async (
 ) => {
   await connectToDatabase();
 
+  const userObjId = toObjectId(userId);
   const userIdStr = String(userId);
   const now = new Date();
 
-  await Conversation.updateOne(
-    {
-      _id: conversationId,
-      participants: toObjectId(userId),
-    },
-    {
-      $set: {
-        [`unreadCounts.${userIdStr}`]: 0,
-        [`lastReadAt.${userIdStr}`]: now,
+  await Promise.all([
+    Conversation.updateOne(
+      {
+        _id: conversationId,
+        participants: userObjId,
       },
-    },
-  );
+      {
+        $set: {
+          [`unreadCounts.${userIdStr}`]: 0,
+          [`lastReadAt.${userIdStr}`]: now,
+        },
+      },
+    ),
+    Message.updateMany(
+      {
+        conversationId: toObjectId(conversationId),
+        senderId: { $ne: userObjId },
+      },
+      {
+        $addToSet: {
+          deliveredTo: userObjId,
+          readBy: userObjId,
+        },
+      },
+    ),
+  ]);
 };
 
 export const updateMessageRequestStatus = async (
@@ -583,6 +635,70 @@ export const updateMessageRequestStatus = async (
   return {
     id: String(conversation._id),
     status: conversation.status,
+  };
+};
+
+const cleanupConversationIfEmptyForUser = async (
+  conversationId: Types.ObjectId,
+  userObjId: Types.ObjectId,
+) => {
+  const remainingCount = await Message.countDocuments({
+    conversationId,
+    deletedFor: { $ne: userObjId },
+  });
+
+  if (remainingCount > 0) {
+    return false;
+  }
+
+  const userIdStr = String(userObjId);
+  await Conversation.updateOne(
+    { _id: conversationId, participants: userObjId },
+    {
+      $addToSet: { deletedFor: userObjId },
+      $set: { [`unreadCounts.${userIdStr}`]: 0 },
+    },
+  );
+
+  return true;
+};
+
+export const deleteMessageForMe = async (
+  messageId: string,
+  conversationId: string,
+  userId: string | Types.ObjectId,
+) => {
+  await connectToDatabase();
+
+  if (
+    !mongoose.isValidObjectId(messageId) ||
+    !mongoose.isValidObjectId(conversationId)
+  ) {
+    throw new Error("Invalid message identifier.");
+  }
+
+  const userObjId = toObjectId(userId);
+  const convObjId = toObjectId(conversationId);
+
+  const updated = await Message.findOneAndUpdate(
+    { _id: toObjectId(messageId), conversationId: convObjId },
+    { $addToSet: { deletedFor: userObjId } },
+    { new: true },
+  );
+
+  if (!updated) {
+    throw new Error("Message not found.");
+  }
+
+  const conversationDeleted = await cleanupConversationIfEmptyForUser(
+    convObjId,
+    userObjId,
+  );
+
+  return {
+    id: String(updated._id),
+    deletedForMe: true,
+    conversationDeleted,
   };
 };
 
